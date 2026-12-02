@@ -24,7 +24,7 @@ meta %>% kruskal_test(percent_epithelium ~ hatchery)
 #1 percent_epithelium    63      52.1     5 5.05e-10 Kruskal-Wallis
 
 meta %>% kruskal_test(enteritis_score ~ hatchery)
-#1 enteritis    63      49.7     5 0.00000000162 Kruskal-Wallis
+#enteritis_score    63      49.7     5 0.00000000162 Kruskal-Wallis
 
 # --- Spearman: epithelial integrity vs enteritis score, all fish (Results 1; Figure 1d) ---
 cor.test(meta$percent_epithelium, meta$enteritis_score, method = "spearman", exact = FALSE)
@@ -44,10 +44,19 @@ meta %>% kruskal_test(cshasta ~ hatchery)
 # Added 2026-12-02 so that the Figure 1f comparison has its own test. Run and
 # record the results here.
 meta %>% kruskal_test(enteritis_score ~ cshasta)
+#enteritis_score    63      34.2     3 0.000000177 Kruskal-Wallis
 meta %>% kruskal_test(enteritis_score ~ es)
-
+#enteritis_score    63      4.24     2 0.120 Kruskal-Wallis
 # --- Spearman: epithelial integrity vs enteritis score, ASE-positive fish (Results 5) ---
 # Manuscript reports rho = -0.32, p = 0.041 (n = 42). Added 2026-12-02 so the
 # value is reproduced by a script; run and confirm.
 meta_pos <- filter(meta, ASE == "positive")
 cor.test(meta_pos$percent_epithelium, meta_pos$enteritis_score, method = "spearman", exact = FALSE)
+#	Spearman's rank correlation rho
+
+#data:  meta_pos$percent_epithelium and meta_pos$enteritis_score
+#S = 16256, p-value = 0.04064
+#alternative hypothesis: true rho is not equal to 0
+#sample estimates:
+#       rho 
+#-0.3172505 
