@@ -68,8 +68,8 @@ R 4.5; phyloseq 1.52.0; vegan 2.7-6; microbiome 1.26; microViz 0.13; MaAsLin3
 
 ## Other folders
 
-- `OLD/` — retired analyses kept for reference (ANOSIM, earlier
-  nf-core/ampliseq processing, earlier GLM and parasite analyses). Not used in
-  the manuscript.
-- `review_for_delete/` — scripts and code blocks removed in the December 2026
-  clean-up because nothing in the manuscript uses them. Delete once confirmed.
+- `review_for_delete/` — code that nothing in the manuscript uses: retired
+  analyses (ANOSIM, earlier nf-core/ampliseq processing, earlier GLM, parasite
+  and core-microbiome analyses; formerly `OLD/`) and code removed in the
+  December 2026 clean-up (bwa host-read removal, exploratory beta-regression
+  and CLMM models, top-phyla summary). Delete once confirmed.

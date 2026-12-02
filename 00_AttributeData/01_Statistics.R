@@ -31,25 +31,21 @@ cor.test(meta$percent_epithelium, meta$enteritis_score, method = "spearman", exa
 #S = 74904, p-value = 4.984e-15; rho = -0.7978016
 
 # --- Kruskal-Wallis: parasite load by hatchery (Figure 1e) ---
-# NOTE: these two tests compare parasite load AMONG HATCHERIES. The manuscript
-# (Results 1, draft of 2026-11-25) reports H = 38.7 and 24.6 as differences in
-# enteritis score with parasite load; that sentence should be reworded, or use
-# the enteritis-by-parasite tests below.
+# Not reported in the manuscript (Figure 1e shows the pattern; both parasites
+# are absent from the two ASE-negative hatcheries).
 meta %>% kruskal_test(es ~ hatchery)
 #1 es       63      24.6     5 0.000164 Kruskal-Wallis
 meta %>% kruskal_test(cshasta ~ hatchery)
 #1 cshasta    63      38.7     5 0.000000272 Kruskal-Wallis
 
-# --- Kruskal-Wallis: enteritis score by parasite load (Figure 1f) ---
-# Added 2026-12-02 so that the Figure 1f comparison has its own test. Run and
-# record the results here.
+# --- Kruskal-Wallis: enteritis score by parasite load (Results 1; Figure 1f) ---
+# E. schreckii is tested on its raw 0-2 score here (df = 2).
 meta %>% kruskal_test(enteritis_score ~ cshasta)
 #enteritis_score    63      34.2     3 0.000000177 Kruskal-Wallis
 meta %>% kruskal_test(enteritis_score ~ es)
 #enteritis_score    63      4.24     2 0.120 Kruskal-Wallis
+
 # --- Spearman: epithelial integrity vs enteritis score, ASE-positive fish (Results 5) ---
-# Manuscript reports rho = -0.32, p = 0.041 (n = 42). Added 2026-12-02 so the
-# value is reproduced by a script; run and confirm.
 meta_pos <- filter(meta, ASE == "positive")
 cor.test(meta_pos$percent_epithelium, meta_pos$enteritis_score, method = "spearman", exact = FALSE)
 #	Spearman's rank correlation rho
@@ -59,4 +55,4 @@ cor.test(meta_pos$percent_epithelium, meta_pos$enteritis_score, method = "spearm
 #alternative hypothesis: true rho is not equal to 0
 #sample estimates:
 #       rho 
-#-0.3172505 
+#-0.3172505
