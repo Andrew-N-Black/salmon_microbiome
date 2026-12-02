@@ -7,6 +7,10 @@
 # PIPELINE
 # Follows 00_dada2.R from Emma Little on 20260731.
 # Precedes 02_phyloseq.R
+# INPUT:  path_rds    -- consensus-chimera phyloseq from 00_Dada2.R
+# OUTPUT: path_output -- 5_ps_Salmon_prefilter.rds (input to 02_phyloseq.R; copy to ~/),
+#         plus the QC tables and before/after PCoA diagnostics behind SI Text S6
+#         and Figure S6
 #
 # PURPOSE
 # -------

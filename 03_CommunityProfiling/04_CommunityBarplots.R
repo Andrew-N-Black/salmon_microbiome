@@ -1,12 +1,13 @@
 # =============================================================================
 # Purpose:  Generate stacked bar plots of relative community composition at
-#           phylum and genus levels, faceted by hatchery. Produces Figures 3b–3c.
+#           phylum and genus levels, faceted by hatchery (Figure S1b, c), and the mean
+#           genus composition per hatchery (Figure 2c panel).
 # Inputs:   ps.tax.filtered — filtered phyloseq (180 taxa x 63 samples)
-# Outputs:  figures/panels/Fig2b_phylum, Fig2c_genus, Fig2c_genus_by_hatchery (.png/.svg/.rds)
-#           figures/Figure_S_composition.(png|svg) — read depth + per-fish barplots (SI;
-#           run 02_HatcheryDepth.R first). Main-text Figure 2 is assembled by 09_Figure2.R
+# Outputs:  figures/panels/FigS1b_phylum, FigS1c_genus, Fig2c_genus_by_hatchery (.png/.svg/.rds)
+#           figures/Figure_S1.(png|svg) — read depth + per-fish barplots (run
+#           02_HatcheryDepth.R first). Main-text Figure 2 is assembled by 09_Figure2.R
 # Key parameters:
-#   n_taxa = 15   — top 15 taxa displayed; remaining lumped as "Other"
+#   n_taxa = 15   — top 15 taxa per fish (Figure S1); top 10 genera per hatchery (Figure 2c)
 #   Hatchery order: ASE-negative hatcheries listed first, then ASE-positive
 # =============================================================================
 
@@ -32,17 +33,17 @@ desired_facet_order <- c("minter_creek","white_river", "south_santiam", "sandy",
 ps_new@sam_data$hatchery <- factor(ps_new@sam_data$hatchery, levels = HATCHERY_LEVELS,
                                    labels = HATCHERY_LABELS)   # readable facet labels
 
-# --- Figure 3b: Phylum-level community barplot by hatchery ---
+# --- Figure S1b: phylum-level composition of each fish ---
 myPal <- tax_palette(data = ps_new, rank = "Phylum", n = 15, pal = "greenArmytage",add = c(Other = "white"))
 p2b <- comp_barplot(ps=ps_new,tax_level = "Phylum", n_taxa = 15, bar_width = 0.8,palette = myPal,merge_other=FALSE,facet_by = "hatchery") +labs(x = "", y = "Relative Abundance")+theme(axis.text.x = element_text(angle = 45, hjust = 1, vjust = 1))+theme(axis.text.x = element_blank())+theme(axis.ticks.x = element_blank())
-save_fig(p2b, "Fig2b_phylum", 8, 4, panel = TRUE)
+save_fig(p2b, "FigS1b_phylum", 8, 4, panel = TRUE)
 
 
-# --- Figure 3c: Genus-level community barplot by hatchery ---
+# --- Figure S1c: genus-level composition of each fish ---
 myPal <- tax_palette(data = ps_new, rank = "Genus", n = 15, pal = "greenArmytage",add = c(Other = "white"))
 p2c <- comp_barplot(ps=ps_new,tax_level = "Genus", n_taxa = 15, bar_width = 0.8,palette = myPal,merge_other=FALSE,facet_by = "hatchery") +labs(x = "", y = "Relative Abundance")+theme(axis.text.x = element_text(angle = 45, hjust = 1, vjust = 1))+theme(axis.text.x = element_blank())+theme(axis.ticks.x = element_blank())
 
-save_fig(p2c, "Fig2c_genus", 8, 4, panel = TRUE)
+save_fig(p2c, "FigS1c_genus", 8, 4, panel = TRUE)
 
 # --- Figure 2c: mean genus composition per hatchery (one bar per hatchery) ---
 # Compact summary of the per-fish barplots above, for the main-text Figure 2.
@@ -69,10 +70,10 @@ p2c_hatch <- ggplot(hat_df, aes(hatchery, mean_relab, fill = Genus)) +
         legend.text = element_text(face = "italic"))
 save_fig(p2c_hatch, "Fig2c_genus_by_hatchery", 6, 4, panel = TRUE)
 
-# --- Supplementary composition figure: read depth (a) and per-fish barplots (b, c) ---
+# --- Figure S1: read depth (a) and per-fish barplots (b, c) ---
 # (Formerly main-text Figure 2; moved to the SI after co-author review, 2026-11-25.)
-pSa <- readRDS(file.path(PANEL_DIR, "FigS_read_depth.rds"))
+pSa <- readRDS(file.path(PANEL_DIR, "FigS1a_read_depth.rds"))
 figS <- ((pSa + labs(tag = "(a)")) + plot_spacer() + plot_layout(widths = c(1, 1.2))) /
   (p2b + labs(tag = "(b)")) / (p2c + labs(tag = "(c)")) +
   plot_layout(heights = c(0.8, 1, 1))
-save_fig(figS, "Figure_S_composition", 9, 12)
+save_fig(figS, "Figure_S1", 9, 12)

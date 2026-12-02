@@ -1,0 +1,11 @@
+# macOS / R session files
+.DS_Store
+.Rhistory
+.RData
+.Rapp.history
+Rplots.pdf
+
+# Generated outputs (re-created by the scripts)
+figures/
+06_MAASLIN3/
+04_Parasite_Load/within_hatchery_dispersion.csv

@@ -6,7 +6,7 @@
 # no individual genus or ASV after FDR correction. This script asks whether that
 # null result depends on analysis choices, and which taxa carry the dbRDA signal.
 #
-#   Step 0  Regenerate the main MaAsLin3 outputs (genus and ASV) with run_models.R
+#   Step 0  Regenerate the main MaAsLin3 outputs (genus and ASV) with 01_MaAsLin3_models.R
 #           (the original output folders were lost).
 #   Step 1  ASV-level severity model at three minimum-prevalence filters (5, 10, 25%):
 #           how many ASVs are tested, how many fits fail, how many are significant.
@@ -18,10 +18,11 @@
 #           nominal hits against the number expected by chance.
 #
 # Inputs:  ps.tax.filtered in the R environment (from 02_phyloseq.R)
-# Outputs: 06_MAASLIN3/<level>/ (from run_models.R) and 06_MAASLIN3/followup/
+# Outputs: 06_MAASLIN3/<level>/ (from 01_MaAsLin3_models.R) and 06_MAASLIN3/followup/
 #          tables/prevalence_sweep.csv, single_predictor_summary.csv,
 #          single_predictor_top.csv, dbRDA1_taxa_vs_maaslin.csv
-#          figures/dbRDA1_vs_maaslin.(png|svg)
+#          figures/dbRDA1_vs_maaslin.(png|svg); figures/Figure_S5.(png|svg) in the repo figures/
+#          folder (Results 6; SI Text S5)
 # =============================================================================
 
 library(phyloseq)
@@ -44,7 +45,7 @@ set.seed(123)
 # ---- Step 0: regenerate the main outputs ------------------------------------
 for (lvl in c("genus", "ASV")) {
   FEATURE_LEVEL <- lvl
-  source(file.path(REPO, "06_MAASLIN2", "run_models.R"), echo = FALSE)
+  source(file.path(REPO, "06_DifferentialAbundance", "01_MaAsLin3_models.R"), echo = FALSE)
 }
 rm(FEATURE_LEVEL)
 
@@ -115,7 +116,7 @@ cat("\n== Single-predictor models ==\n"); print(as.data.frame(single))
 cat("\n== Top 10 features per single-predictor model ==\n"); print(as.data.frame(top))
 
 # ---- Step 3: which ASVs carry the dbRDA signal? ---------------------------------
-# Same partial dbRDA as 05_dbRDA/enteritis_by_epithelial.R
+# Same partial dbRDA as 05_dbRDA/01_dbRDA_severity.R
 ps_pos <- subset_samples(ps.tax.filtered, hatchery != "minter_creek" & hatchery != "white_river")
 X <- as(otu_table(ps_pos), "matrix"); if (taxa_are_rows(ps_pos)) X <- t(X)
 X_clr <- vegan::decostand(X, method = "clr", pseudocount = 1)
@@ -168,5 +169,7 @@ p <- ggplot(both, aes(rho_dbRDA1, -log10(maaslin_p))) +
   theme_bw(base_size = 11)
 ggsave(file.path(dir_fg, "dbRDA1_vs_maaslin.png"), p, width = 6, height = 4.5, dpi = 300)
 ggsave(file.path(dir_fg, "dbRDA1_vs_maaslin.svg"), p, width = 6, height = 4.5)
+source(file.path(REPO, "plot_helpers.R"))
+save_fig(p, "Figure_S5", 6, 4.5)   # SI Figure S5
 
 writeLines(capture.output(sessionInfo()), file.path(dir_fu, "sessionInfo.txt"))

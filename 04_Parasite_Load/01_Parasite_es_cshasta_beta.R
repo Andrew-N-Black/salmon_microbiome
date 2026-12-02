@@ -6,8 +6,8 @@
 #           and a combined multi-panel figure. Runs a combined PERMANOVA with
 #           es + cshasta + hatchery as predictors.
 # Inputs:   ps.tax.filtered — filtered phyloseq already loaded in R environment
-#           (324 taxa x 60 samples; produced by 01_phyloseq.R)
-# Outputs:  figures/Figure_S3.(png|svg); panels in figures/panels/FigS3*
+#           (180 ASVs x 63 fish; produced by 02_phyloseq.R)
+# Outputs:  figures/Figure_S4.(png|svg) (Results 4; SI Text S4)
 #           Console: betadisper tests, combined PERMANOVA, and within-hatchery
 #           dispersion models (distance to own hatchery centroid ~ hatchery + es + cshasta);
 #           04_Parasite_Load/within_hatchery_dispersion.csv (marginal F, parametric and
@@ -207,7 +207,7 @@ cat("\nMean distance to hatchery centroid by parasite status:\n")
 print(metadata %>% group_by(es) %>% summarise(n = n(), mean = mean(dist_to_hatchery_centroid), .groups = "drop"))
 print(metadata %>% group_by(cshasta) %>% summarise(n = n(), mean = mean(dist_to_hatchery_centroid), .groups = "drop"))
 
-# Figure S3 (b, d): distance to own hatchery's centroid by parasite status
+# Figure S4 (b, d): distance to own hatchery's centroid by parasite status
 p_betadisp_es <- box_points(
   data.frame(distance = metadata$dist_to_hatchery_centroid, es = metadata$es),
   "es", "distance", LOAD_COLS, "E. schreckii", "Distance to hatchery centroid", show_n = TRUE) +
@@ -217,9 +217,9 @@ p_betadisp_cshasta <- box_points(
   "cshasta", "distance", LOAD_COLS, "C. shasta", "Distance to hatchery centroid", show_n = TRUE) +
   theme(legend.title = element_text(face = "italic"))
 
-# --- Figure S3: PCoA and distance to centroid for both parasites ---
+# --- Figure S4: PCoA and distance to centroid for both parasites ---
 # Layout: row 1 = E. schreckii (PCoA | betadisper), row 2 = C. shasta
 fig_s3 <- ((p_pcoa_es | p_betadisp_es) + plot_layout(guides = "collect", widths = c(1.4, 1))) /
           ((p_pcoa_cshasta | p_betadisp_cshasta) + plot_layout(guides = "collect", widths = c(1.4, 1))) +
   plot_annotation(tag_levels = "a", tag_prefix = "(", tag_suffix = ")")
-save_fig(fig_s3, "Figure_S3", 7, 6)
+save_fig(fig_s3, "Figure_S4", 7, 6)

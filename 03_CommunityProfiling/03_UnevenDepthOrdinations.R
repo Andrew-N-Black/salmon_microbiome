@@ -1,9 +1,9 @@
 # =============================================================================
 # Purpose:  Supplementary beta diversity on rarefied data with Jaccard and
 #           Bray-Curtis distances, for comparison with the primary Aitchison
-#           analysis in 06_Beta.R (which needs no rarefaction). Figure S5.
+#           analysis in 06_Beta.R (which needs no rarefaction). Figure S2; SI Text S2.
 # Inputs:   ps_rarefied — rarefied phyloseq (02_phyloseq.R; rngseed = 123)
-# Outputs:  figures/Figure_S5.(png|svg)
+# Outputs:  figures/Figure_S2.(png|svg)
 #   (a) Jaccard PCoA  (b) Jaccard distance to hatchery centroid
 #   (c) Bray-Curtis PCoA  (d) Bray-Curtis distance to hatchery centroid
 #           Console: betadisper and PERMANOVA for each distance
@@ -71,8 +71,8 @@ adonis2(dist_matrixB ~ ASE, data = metadata)
 #Model     1   5.1293 0.22512 17.722  0.001 ***
 # Results above: presence/absence Jaccard and Bray-Curtis, rerun 2026-10-16.
 
-# --- Figure S5 ---
+# --- Figure S2 ---
 fig_s5 <- ((jac$ord | jac$disp) / (bray$ord | bray$disp)) +
   plot_layout(guides = "collect", widths = c(1.4, 1)) +
   plot_annotation(tag_levels = "a", tag_prefix = "(", tag_suffix = ")")
-save_fig(fig_s5, "Figure_S5", 8, 6.5)
+save_fig(fig_s5, "Figure_S2", 8, 6.5)

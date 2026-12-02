@@ -4,7 +4,7 @@
 #           community composition differs by hatchery or ASE status using
 #           PCoA ordination, PERMANOVA (adonis2) and betadispersal.
 #           Produces Figure 3 panels b, c, e, f (assembled by 08_Figure3.R).
-# Inputs:   ps.tax.filtered — filtered phyloseq (324 taxa x 60 samples)
+# Inputs:   ps.tax.filtered — filtered phyloseq (180 ASVs x 63 fish)
 #           metadata        — sample metadata data frame
 # Outputs:  figures/panels/Fig3b_betadisper_hatchery, Fig3c_pcoa_hatchery,
 #           Fig3e_betadisper_ASE, Fig3f_pcoa_ASE (.png/.svg/.rds)

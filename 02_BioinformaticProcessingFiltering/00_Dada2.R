@@ -1,10 +1,15 @@
----
-title: "redo3_dada2_ALab_0006"
-author: "Emma Little"
-date: "2026-07-28"
----
-
-knitr::opts_chunk$set(echo = TRUE)
+# =============================================================================
+# 00_Dada2.R  (redo3_dada2_ALab_0006; Emma Little, 2026-07-28)
+# Purpose:  Primer and poly-G trimming with Cutadapt, DADA2 filtering
+#           (truncLen = c(240, 175), maxN = 0, maxEE = c(2, 2), truncQ = 2),
+#           denoising, merging, consensus chimera removal and SILVA 138.2
+#           taxonomy for every library on the co-multiplexed run (Methods).
+# Inputs:   raw paired-end fastq.gz files in input_path (CQLS server)
+# Outputs:  per-step read-tracking tables and phyloseq objects in output_path;
+#           the consensus-chimera object (ps_ALab_0006_consensus_raw_240175.rds)
+#           is the input to 01_decontamination.R
+# Paths are absolute on the CQLS servers; edit input_path/output_path to rerun.
+# =============================================================================
 
 library(dada2);packageVersion("dada2") #1.30.0
 library(ShortRead);packageVersion("ShortRead") #1.60.0
@@ -642,7 +647,7 @@ write.csv(
 
 qc_questionable2
 
-End dada2 
+# End dada2 
 
 # import metadata
 meta_df <- read.delim("/nfs4/BIOMED/Arnold_Lab/projects/Emma/dada2_ALab_0006/redo2_dada2_ALab_0006/mapping_file.tsv",

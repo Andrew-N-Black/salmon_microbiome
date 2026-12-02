@@ -1,14 +1,14 @@
 # =============================================================================
 # Purpose:  Identify the core gut microbiome of Chinook salmon across hatcheries
-#           using prevalence x detection threshold analysis. Produces Figures S1a–S1b.
+#           using prevalence x detection threshold analysis. Produces the Figure 2a
+#           and 2b panels (Results 2).
 # Inputs:   ps.tax.filtered — filtered phyloseq object (180 taxa x 63 samples)
-# Outputs:  figures/panels/Fig2a_core_size, Fig2b_core_heatmap (.png/.svg/.rds);
-#           assembled into Figure 2 by 09_Figure2.R
-#           figures/Figure_S1a.(png|svg) — core microbiome line plot (prevalence vs detection)
-#           figures/Figure_S1b.(png|svg) — core microbiome heatmap (ASVs x detection thresholds)
+# Outputs:  figures/panels/Fig2a_core_size — core size vs detection, one line per prevalence
+#           figures/panels/Fig2b_core_heatmap — prevalence of the core ASVs across detections
+#           (.png/.svg/.rds); assembled into Figure 2 by 09_Figure2.R
 # Key parameters:
-#   S1a: detection 0.1%-50% (log spaced, 20 steps) x prevalence 10%-100%
-#   S1b: detection 0.1%-20% (log spaced, 10 steps) x prevalence 1%-100%
+#   2a: detection 0.1%-50% (log spaced, 20 steps) x prevalence 10%-100%
+#   2b: detection 0.1%-20% (log spaced, 10 steps) x prevalence 1%-100%
 #   min.prevalence = 0.5 (heatmap shows ASVs present in ≥50% of samples)
 # =============================================================================
 
@@ -30,7 +30,7 @@ ps_rel.f <- microbiome::add_besthit(ps_rel)
 tax_table(ps_rel.f) #Labels after
 taxa_names(ps_rel.f)[1:10]
 
-# --- Figure S1a: core size vs detection threshold, one line per prevalence ---
+# --- Figure 2a: core size vs detection threshold, one line per prevalence ---
 # Computed directly rather than with plot_core(plot.type = "lineplot"):
 # microbiome:::core_matrix() (internal) treats `prevalences` as percentages (0-100) despite
 # its documentation, so fractions 0.1-1 become 0.001-0.01 (i.e. "present in at
@@ -58,7 +58,7 @@ p_s1a <- ggplot(core_df, aes(detection, core_size, colour = prevalence, group = 
 save_fig(p_s1a, "Fig2a_core_size", 6, 4, panel = TRUE)   # now Figure 2a
 
 
-# --- Figure S1b: Core microbiome heatmap ---
+# --- Figure 2b: Core microbiome heatmap ---
 # Each cell = whether an ASV meets a given detection x prevalence combination
 # Rows = ASVs; columns = detection thresholds; filtered to ASVs in ≥50% samples
 prevalences <- seq(.01, 1, .01)
@@ -81,24 +81,3 @@ save_fig(p1, "Fig2b_core_heatmap", 8, 5, panel = TRUE)   # now Figure 2b
 
 # Core panels are assembled with the per-hatchery composition panel into the
 # new Figure 2 by 09_Figure2.R (moved from the SI after co-author review, 2026-11-25).
-
-
-##Look at the top five UNIQUE taxa,according to prevelance:
-
-ps_rel <- transform_sample_counts(ps.tax.filtered, function(x) x / sum(x))
-
-# Merge all ASVs into their phylum-level groups
-ps_phylum <- tax_glom(ps_rel, taxrank = "Phylum")
-
-# Mean relative abundance per phylum across samples
-phylum_abund <- taxa_sums(ps_phylum) / nsamples(ps_phylum)
-names(phylum_abund) <- as.vector(tax_table(ps_phylum)[, "Phylum"])
-
-# Top 5 unique phyla
-top5_phyla <- sort(phylum_abund, decreasing = TRUE)[1:5]
-top5_phyla
-
-#                                                 Bacillota          Pseudomonadota          Actinomycetota 
-#              0.45224172              0.41737790              0.04362841 
-#            Bacteroidota Thermodesulfobacteriota 
-#              0.03156802              0.02563561 

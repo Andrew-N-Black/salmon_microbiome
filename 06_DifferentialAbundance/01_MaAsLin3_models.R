@@ -1,5 +1,8 @@
 # =============================================================================
 # SALMON MICROBIOME PIPELINE
+# Manuscript: Results 6 and Methods (Differential abundance). The genus-level
+# output feeds 03_MaAsLin3_figures_tables.R (Figures 5-6, Table 1, Tables S1-S2);
+# 02_MaAsLin3_severity_followup.R re-runs this script for genus and ASV.
 # MaAsLin3 — ASE severity (ASE-positive fish), ASE status (all fish),
 #          and the overlap between the two
 # =============================================================================

@@ -3,10 +3,10 @@
 #           composition after accounting for hatchery. Uses Aitchison distance
 #           (CLR + Euclidean) with hatchery as a stratification variable.
 #           Also produces PCoA plots colored by sex and hatchery.
-# Inputs:   ps.tax.filtered — filtered phyloseq (324 taxa x 60 samples)
+# Inputs:   ps.tax.filtered — filtered phyloseq (180 ASVs x 63 fish)
 #           (Aitchison distance is computed below with the same CLR as 06_Beta.R)
 #           metadata — sample metadata (sex: F/M/U)
-# Outputs:  figures/Figure_S2.(png|svg)
+# Outputs:  figures/Figure_S3.(png|svg) (Results 3; SI Text S3)
 #           Console: PERMANOVA results stratified by hatchery
 # Key parameters:
 #   strata = hatchery in adonis2: tests sex effect within hatcheries
@@ -76,7 +76,7 @@ adonis2(D_aitch_ase ~ sex, strata = metadata_ase$hatchery, data = metadata_ase)
 
 
 # =============================================================================
-# Figure S2 — PCoA (Aitchison) coloured by hatchery, shaped by sex
+# Figure S3 — PCoA (Aitchison) coloured by hatchery, shaped by sex
 # =============================================================================
 pcoa     <- ape::pcoa(D_aitch)
 var_expl <- 100 * pcoa$values$Relative_eig[1:2]
@@ -97,4 +97,4 @@ p_s2 <- ggplot(pcoa_df, aes(Axis.1, Axis.2)) +
   scale_fill_manual(values = HATCHERY_COLS, name = "Hatchery") +
   scale_shape_manual(values = c(Female = 21, Male = 22, Unknown = 24), name = "Sex", drop = TRUE) +
   pcoa_labs(var_expl) + fill_guide() + theme_ms()
-save_fig(p_s2, "Figure_S2", 6, 4.2)
+save_fig(p_s2, "Figure_S3", 6, 4.2)

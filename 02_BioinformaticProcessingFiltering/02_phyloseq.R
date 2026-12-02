@@ -1,10 +1,12 @@
 # =============================================================================
-# Purpose:  Import phyloseq object after removing putative index hopped reads
-#           ,low-quality, samples, rename ASVs to human-readable IDs, apply prevalence and
-#           abundance filters, and produce filtered phyloseq for downstream analyses.
-# Inputs:   ~/5_ps_Salmon_prefilter.rds      — ASV count table (phyloseq)
+# Purpose:  Import the salmon phyloseq object cleaned of cross-host/index-hopping
+#           reads, drop non-study and low-depth samples, rename ASVs to short IDs,
+#           apply the abundance and prevalence filters, screen for outliers and
+#           rarefy (Methods: Data filtering and sample quality; SI Text S7).
+# Inputs:   ~/5_ps_Salmon_prefilter.rds — output of 01_decontamination.R
 #           ~/metadata_full_EL.txt     — sample metadata (n=79)
-# Outputs:  ps.tax.filtered  — filtered phyloseq
+# Outputs:  ps.tax.filtered  — filtered phyloseq (180 ASVs x 63 fish); used by every
+#                              downstream script in the same R session
 #           ps_rarefied      — rarefied to even depth (for alpha diversity)
 #           KEY              — data frame mapping ASV1…ASVN to hash addresses
 # Key parameters:
