@@ -160,12 +160,26 @@ cat("Sign agreement (dbRDA1 rho vs MaAsLin3 enteritis coef), all modelled ASVs:"
     round(mean(sign(both$rho_dbRDA1) == sign(both$maaslin_coef)), 2), "\n")
 print(cor.test(both$rho_dbRDA1, both$maaslin_coef, method = "spearman"))
 
-p <- ggplot(both, aes(rho_dbRDA1, -log10(maaslin_p))) +
-  geom_hline(yintercept = -log10(0.05), linetype = "dashed", colour = "grey60") +
-  geom_point(aes(size = prevalence), shape = 21, fill = "grey70", colour = "grey30", alpha = 0.8) +
+# Figure S5: MaAsLin3 enteritis coefficient vs correlation with dbRDA1 (the
+# relationship reported in the text as Spearman rho); FDR-significant ASVs filled
+ct <- cor.test(both$rho_dbRDA1, both$maaslin_coef, method = "spearman", exact = FALSE)
+both <- both %>%
+  mutate(sig = !is.na(maaslin_q) & maaslin_q <= Q_SIG,
+         lab = ifelse(sig, paste0(Genus, " (", feature, ")"), NA))
+p <- ggplot(both, aes(rho_dbRDA1, maaslin_coef)) +
+  geom_hline(yintercept = 0, colour = "grey70") +
+  geom_vline(xintercept = 0, colour = "grey70") +
+  geom_point(aes(size = prevalence, fill = sig), shape = 21, colour = "grey30", alpha = 0.8) +
+  geom_text(aes(label = lab), na.rm = TRUE, hjust = 1.15, vjust = 0.5, size = 3, fontface = "italic") +
+  annotate("text", x = -Inf, y = Inf, hjust = -0.1, vjust = 1.5, size = 3.5,
+           label = sprintf("Spearman \u03c1 = %.2f, p %s", ct$estimate,
+                           ifelse(ct$p.value < 0.001, "< 0.001", sprintf("= %.3f", ct$p.value)))) +
+  scale_fill_manual(values = c(`FALSE` = "grey75", `TRUE` = "#D95F02"),
+                    labels = c(`FALSE` = "q > 0.1", `TRUE` = "q \u2264 0.1"), name = NULL) +
   labs(x = "Spearman correlation with dbRDA1 (positive = enteritis score 3)",
-       y = expression(-log[10]~"MaAsLin3 p (enteritis score + hatchery)"),
+       y = "MaAsLin3 enteritis-score coefficient\n(~ enteritis score + hatchery)",
        size = "Prevalence") +
+  guides(fill = guide_legend(override.aes = list(size = 3), order = 1)) +
   theme_bw(base_size = 11)
 ggsave(file.path(dir_fg, "dbRDA1_vs_maaslin.png"), p, width = 6, height = 4.5, dpi = 300)
 ggsave(file.path(dir_fg, "dbRDA1_vs_maaslin.svg"), p, width = 6, height = 4.5)
