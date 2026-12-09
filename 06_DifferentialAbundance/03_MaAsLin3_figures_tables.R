@@ -7,8 +7,8 @@
 #             (b) per-fish relative abundance of those genera by ASE status
 #                 (detected fish only), labelled with detections / fish
 #   Figure 6  Severity coefficients (abundance and prevalence, +/- 95% CI) for the
-#             same genera in the ASE-positive severity model; grey bars = abundance
-#             null (median coefficient) for each severity measure
+#             same genera in the ASE-positive severity model; red dashed ticks =
+#             abundance null (median coefficient) for each severity measure
 #   Table 1   ASE-associated genera                 -> tables/Table_1_ASE_genera.csv
 #   Table S1  Targeted severity tests for them      -> tables/Table_S1_targeted_severity.csv
 #   Table S2  Significant hatchery terms, severity model -> tables/Table_S2_severity_hatchery_terms.csv
@@ -135,15 +135,14 @@ nulls <- res_sev %>%
 p6 <- ggplot(f6, aes(coef, y, colour = model, shape = model)) +
   geom_vline(xintercept = 0, linetype = "dotted", colour = "grey70") +
   geom_segment(data = nulls, aes(x = null_hypothesis, xend = null_hypothesis, y = y - 0.3, yend = y + 0.3),
-               inherit.aes = FALSE, colour = "grey45", linewidth = 0.5) +
+               inherit.aes = FALSE, colour = "red", linetype = "dashed", linewidth = 0.5) +
   geom_linerange(aes(xmin = lo, xmax = hi), linewidth = 0.6) +
   geom_point(size = 2) +
   facet_wrap(~ lab, nrow = 1, labeller = label_parsed) +
   scale_y_continuous(breaks = seq_along(sev_lab), labels = parse(text = rev(sev_lab))) +
   scale_colour_manual(values = c(Abundance = "grey15", Prevalence = "grey60"), name = NULL) +
   scale_shape_manual(values = c(Abundance = 16, Prevalence = 17), name = NULL) +
-  labs(x = "MaAsLin3 coefficient per SD of severity measure (\u00b1 95% CI)", y = NULL,
-       caption = "Grey bars: abundance null (median coefficient) for each severity measure") +
+  labs(x = "MaAsLin3 coefficient per SD of severity measure (\u00b1 95% CI)", y = NULL) +
   theme_ms() +
   theme(legend.position = "top", strip.text = element_text(face = "plain"))
 save_fig(p6, "Figure_6", 10, 4)
