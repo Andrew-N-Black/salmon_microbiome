@@ -11,7 +11,7 @@
 #   Step 1  ASV-level severity model at three minimum-prevalence filters (5, 10, 25%):
 #           how many ASVs are tested, how many fits fail, how many are significant.
 #   Step 2  Single-predictor models (enteritis score + hatchery; epithelial
-#           erosion + hatchery) at genus and ASV level, to recover statistical power
+#           integrity + hatchery) at genus and ASV level, to recover statistical power
 #           lost to the five-predictor model on 42 fish.
 #   Step 3  Link to the dbRDA: correlate each ASV's CLR abundance with dbRDA1
 #           site scores and compare with the MaAsLin3 enteritis p-values; count
@@ -35,7 +35,7 @@ library(ggplot2)
 
 REPO   <- Sys.getenv("SALMON_REPO", "~/salmon_microbiome")
 Q_SIG  <- 0.1
-SEVERITY_VARS <- c("es", "epithelial_erosion", "enteritis_score", "cshasta")
+SEVERITY_VARS <- c("es", "epithelial_integrity", "enteritis_score", "cshasta")
 dir_fu <- file.path(REPO, "06_MAASLIN3", "followup")
 dir_tb <- file.path(dir_fu, "tables"); dir_fg <- file.path(dir_fu, "figures")
 for (d in c(dir_tb, dir_fg)) dir.create(d, recursive = TRUE, showWarnings = FALSE)
@@ -58,7 +58,7 @@ prep <- function(level) {
     mutate(ASE = as.character(ASE), hatchery = factor(as.character(hatchery)),
            es = as.numeric(as.character(es)), cshasta = as.numeric(as.character(cshasta)),
            enteritis_score = as.numeric(gsub("E", "", as.character(enteritis))),
-           epithelial_erosion = 100 - as.numeric(as.character(percent_epithelium)))
+           epithelial_integrity = as.numeric(as.character(percent_epithelium)))
   meta <- meta[rownames(feat), , drop = FALSE]
   keep <- meta$ASE == "positive"
   list(feat = as.data.frame(feat[keep, , drop = FALSE]), meta = droplevels(meta[keep, , drop = FALSE]))
@@ -87,7 +87,7 @@ asv <- prep("ASV"); gen <- prep("genus")
 cat("ASE-positive fish:", nrow(asv$meta), "| ASVs:", ncol(asv$feat), "| genera:", ncol(gen$feat), "\n")
 
 # ---- Step 1: prevalence sweep (ASV level, full severity model) ----------------
-f_full <- "~ es + epithelial_erosion + enteritis_score + cshasta + hatchery"
+f_full <- "~ es + epithelial_integrity + enteritis_score + cshasta + hatchery"
 sweep <- bind_rows(lapply(c(0.05, 0.10, 0.25), function(p) {
   res <- run_m3(asv, f_full, p, file.path(dir_fu, paste0("asv_full_prev", p * 100)))
   summarise_res(res, SEVERITY_VARS, paste0("ASV full model, min prevalence ", p * 100, "%"))
@@ -99,7 +99,7 @@ cat("\n== Prevalence sweep ==\n"); print(as.data.frame(sweep))
 single <- list(); top <- list()
 for (lvl in c("genus", "ASV")) {
   d <- if (lvl == "genus") gen else asv
-  for (v in c("enteritis_score", "epithelial_erosion")) {
+  for (v in c("enteritis_score", "epithelial_integrity")) {
     res <- run_m3(d, paste("~", v, "+ hatchery"), 0.10,
                   file.path(dir_fu, paste0(tolower(lvl), "_", v, "_only")))
     single[[paste(lvl, v)]] <- summarise_res(res, v, paste0(lvl, ": ~ ", v, " + hatchery"))

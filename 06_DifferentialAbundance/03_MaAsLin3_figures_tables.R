@@ -113,7 +113,7 @@ save_fig(fig5, "Figure_5", 10, 6.5)
 
 # --- Figure 6: severity coefficients for the ASE-associated genera ---
 sev_lab <- c(es                 = "italic('E. schreckii')~'load'",
-             epithelial_erosion = "'Epithelial erosion'",
+             epithelial_integrity = "'Epithelial integrity'",
              enteritis_score    = "'Enteritis score'",
              cshasta            = "italic('C. shasta')~'load'")
 f6 <- res_sev %>%

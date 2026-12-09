@@ -9,7 +9,7 @@
 #
 # PREVIOUS RUN (v1, 2026-10-15) — ASV level, q_individual <= 0.1
 #   Model 1 (severity, ASE-positive fish, n = 42, 4 hatcheries):
-#     ~ es + epithelial_erosion + enteritis_score + cshasta + (1 | hatchery)
+#     ~ es + epithelial_integrity + enteritis_score + cshasta + (1 | hatchery)
 #     -> 0 significant taxa. 183 of 1,192 fits returned an error/warning;
 #        most remaining fits were singular (hatchery random-effect variance
 #        estimated at zero — too few hatcheries to estimate it).
@@ -34,7 +34,7 @@
 # Purpose:
 #   Model 1 — Among ASE-positive fish, identify taxa whose abundance or
 #             prevalence tracks disease severity (E. schreckii load, epithelial
-#             erosion, enteritis score, C. shasta load), with hatchery as a
+#             integrity, enteritis score, C. shasta load), with hatchery as a
 #             fixed effect so facility differences are not mistaken for
 #             severity effects.
 #   Model 2 — Across all hatcheries, identify taxa that differ between
@@ -60,10 +60,11 @@
 #   figures/ASE_taxa_severity_targeted.(png|svg)
 #
 # Notes:
-#   - Severity predictors are oriented so that HIGHER = SICKER. Percent
-#     epithelium remaining is converted to epithelial_erosion = 100 - %
-#     epithelium. This lets the overlap step ask whether a taxon's ASE effect
-#     and its severity effect point the same way.
+#   - Epithelial integrity (percent epithelium remaining) is entered as-is, so
+#     LOWER integrity = more severe; the other severity predictors are oriented
+#     HIGHER = SICKER. When asking whether a taxon's ASE effect and its severity
+#     effect point the same way (sections 5-6), the sign of the integrity
+#     coefficient is flipped (SEV_SIGN).
 #   - es, cshasta and enteritis are entered as numeric ordinal scores (one
 #     slope each) to conserve degrees of freedom in a small sample.
 #   - Significance uses the per-model (individual) q-value from MaAsLin3, and
@@ -90,7 +91,9 @@ if (!exists("FEATURE_LEVEL")) FEATURE_LEVEL <- "genus" # "ASV" or "genus"; set b
 Q_SIG         <- 0.1     # MaAsLin3 default max_significance
 MIN_PREV      <- 0.1
 
-SEVERITY_VARS <- c("es", "epithelial_erosion", "enteritis_score", "cshasta")
+SEVERITY_VARS <- c("es", "epithelial_integrity", "enteritis_score", "cshasta")
+# Direction multiplier so that positive = sicker (used only for concordance checks)
+SEV_SIGN <- c(es = 1, epithelial_integrity = -1, enteritis_score = 1, cshasta = 1)
 
 # --- Paths ---
 dir_out  <- file.path(Sys.getenv("SALMON_REPO", "~/salmon_microbiome"), "06_MAASLIN3", FEATURE_LEVEL)
@@ -168,7 +171,7 @@ meta <- meta %>%
     cshasta            = as.numeric(as.character(cshasta)),
     enteritis_score    = as.numeric(gsub("E", "", as.character(enteritis))),  # "E2" -> 2
     percent_epithelium = as.numeric(as.character(percent_epithelium)),
-    epithelial_erosion = 100 - percent_epithelium
+    epithelial_integrity = percent_epithelium
   )
 meta <- meta[rownames(feat_tab), , drop = FALSE]
 stopifnot(identical(rownames(meta), rownames(feat_tab)))
@@ -208,7 +211,7 @@ fit1 <- maaslin3(
   input_metadata = meta_ase,
   output         = dir_m1,
   # hatchery as a fixed effect: a random intercept was singular with 4 hatcheries (v1)
-  formula        = "~ es + epithelial_erosion + enteritis_score + cshasta + hatchery",
+  formula        = "~ es + epithelial_integrity + enteritis_score + cshasta + hatchery",
   normalization  = "TSS",
   transform      = "LOG",
   min_prevalence = MIN_PREV,
@@ -276,9 +279,9 @@ p_venn <- ggVennDiagram(list(Severity = sig1, `ASE status` = sig2)) +
 save_plot(p_venn, "overlap_venn", 6, 5)
 
 # --- 5.2 Overlap table with direction concordance ---
-# Because all severity predictors are oriented higher = sicker, a taxon is
-# "concordant" when its ASE coefficient and its severity coefficient share a
-# sign (e.g. enriched in ASE-positive fish AND increasing with severity).
+# A taxon is "concordant" when its ASE effect and its severity effect point
+# the same way (e.g. enriched in ASE-positive fish AND increasing with severity).
+# Integrity coefficients are sign-flipped (SEV_SIGN) because lower = sicker.
 if (length(overlap) > 0) {
   ase_eff <- sig_ase %>%
     filter(feature %in% overlap) %>%
@@ -293,7 +296,7 @@ if (length(overlap) > 0) {
     inner_join(ase_eff, by = "feature", relationship = "many-to-many") %>%
     mutate(
       same_model_type = sev_model == ase_model,
-      concordant      = sign(sev_coef) == sign(ase_coef)
+      concordant      = sign(sev_coef * SEV_SIGN[severity_var]) == sign(ase_coef)
     ) %>%
     arrange(desc(concordant), desc(same_model_type), sev_q)
   
@@ -313,7 +316,7 @@ if (length(overlap) > 0) {
     left_join(tax_key[, c("feature", "label")], by = "feature") %>%
     mutate(
       predictor = factor(metadata, levels = c("ASE", SEVERITY_VARS),
-                         labels = c("ASE status", "E. schreckii", "Epithelial erosion",
+                         labels = c("ASE status", "E. schreckii", "Epithelial integrity",
                                     "Enteritis score", "C. shasta")),
       sig       = qval_individual <= Q_SIG,
       model     = factor(model, levels = c("abundance", "prevalence"))
@@ -330,7 +333,7 @@ if (length(overlap) > 0) {
     scale_size_continuous(name = expression(-log[10](q)), range = c(2, 7)) +
     facet_wrap(~ model) +
     labs(x = NULL, y = NULL,
-         caption = "Black outline: q <= 0.1. Severity predictors oriented so higher = more severe.") +
+         caption = "Black outline: q <= 0.1. Lower epithelial integrity = more severe.") +
     theme_bw(base_size = 12) +
     theme(axis.text.x = element_text(angle = 45, hjust = 1),
           axis.text.y = element_text(face = "italic"))
@@ -344,9 +347,9 @@ if (length(overlap) > 0) {
 # =============================================================================
 # For each taxon significant in Model 2, pull its Model 1 coefficients for the
 # four severity predictors (abundance and prevalence) and apply BH correction
-# across only these tests. Because severity predictors are oriented
-# higher = sicker, 'concordant' = severity effect has the same sign as the
-# taxon's ASE effect (in the same model type).
+# across only these tests. 'concordant' = severity effect points the same way
+# as the taxon's ASE effect (in the same model type), with integrity
+# coefficients sign-flipped (SEV_SIGN) because lower integrity = sicker.
 if (length(sig2) > 0) {
   ase_dir <- sig_ase %>%
     select(feature, model, ase_coef = coef)
@@ -356,7 +359,7 @@ if (length(sig2) > 0) {
     mutate(q_targeted = p.adjust(pval_individual, method = "BH")) %>%
     left_join(tax_key[, c("feature", "label")], by = "feature") %>%
     left_join(ase_dir, by = c("feature", "model")) %>%
-    mutate(concordant = ifelse(is.na(ase_coef), NA, sign(coef) == sign(ase_coef))) %>%
+    mutate(concordant = ifelse(is.na(ase_coef), NA, sign(coef * SEV_SIGN[metadata]) == sign(ase_coef))) %>%
     select(label, feature, severity_var = metadata, model, coef, stderr,
            pval_individual, q_targeted, ase_coef, concordant) %>%
     arrange(pval_individual)
@@ -370,7 +373,7 @@ if (length(sig2) > 0) {
   p_target <- targeted %>%
     mutate(
       severity_var = factor(severity_var, levels = SEVERITY_VARS,
-                            labels = c("E. schreckii", "Epithelial erosion",
+                            labels = c("E. schreckii", "Epithelial integrity",
                                        "Enteritis score", "C. shasta")),
       sig = q_targeted <= Q_SIG
     ) %>%
