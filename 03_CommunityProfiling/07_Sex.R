@@ -5,21 +5,16 @@
 #           Also produces PCoA plots colored by sex and hatchery.
 # Inputs:   ps.tax.filtered — filtered phyloseq (180 ASVs x 63 fish)
 #           (Aitchison distance is computed below with the same CLR as 06_Beta.R)
-#           metadata — sample metadata (sex: F/M/U)
 # Outputs:  figures/Figure_S3.(png|svg) (Results 3; SI Text S3)
 #           Console: PERMANOVA results stratified by hatchery
 # Key parameters:
 #   strata = hatchery in adonis2: tests sex effect within hatcheries
-#   ASEnum == "positive" subset: re-tests in ASE-positive fish only
+#   ASE == "positive" subset: re-tests in ASE-positive fish only
 # =============================================================================
 
 library(phyloseq)
-library(qiime2R)
-library(microViz)
 library(ggplot2)
-library(tibble)
 library(dplyr)
-library(reshape2)
 library(ape)
 library(vegan)
 source(file.path(Sys.getenv("SALMON_REPO", "~/salmon_microbiome"), "plot_helpers.R"))
@@ -45,6 +40,10 @@ adonis2(D_aitch ~ sex, data = metadata, strata = metadata$hatchery)
 #Residual 61    48153 0.97321
 #Total    62    49478 1.00000           
 
+
+# --- Sex and hatchery in one model (Results 3: "gave the same result") ---
+adonis2(D_aitch ~ hatchery + sex, data = metadata, by = "margin")
+# Results: record here after running
 
 # --- Sensitivity analysis: restrict to ASE-positive samples only ---
 # Tests whether sex explains microbiome variation in the diseased subgroup.

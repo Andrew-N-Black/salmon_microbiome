@@ -22,6 +22,10 @@ p2a <- box_points(metadata, "hatchery", "TotalReads", HATCHERY_COLS, "Hatchery",
   scale_y_log10(labels = scales::label_comma())
 save_fig(p2a, "FigS1a_read_depth", 4, 3, panel = TRUE)   # Figure S1a
 
+# --- Read depth after filtering (Results 2; SI Text S1) ---
+summary(metadata$TotalReads)
+# range 12,359-1,340,053; median 290,827
+
 # --- Kruskal-Wallis test: do read depths differ across hatcheries? ---
 kruskal.test(TotalReads ~ hatchery, data = metadata)
 #Kruskal-Wallis chi-squared = 19.71, df = 5, p-value = 0.001416

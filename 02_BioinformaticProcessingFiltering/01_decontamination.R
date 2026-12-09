@@ -9,17 +9,16 @@
 # Precedes 02_phyloseq.R
 # INPUT:  path_rds    -- consensus-chimera phyloseq from 00_Dada2.R
 # OUTPUT: path_output -- 5_ps_Salmon_prefilter.rds (input to 02_phyloseq.R; copy to ~/),
-#         plus the QC tables and before/after PCoA diagnostics behind SI Text S6
-#         and Figure S6
+#         plus the QC tables behind SI Text S6-S7 and Figure S6
 #
 # PURPOSE
 # -------
-# Remove cross-host index hopping from a pooled multi-host 16S run, validated
-# against host-restricted indicator taxa. Reagent-contaminant removal is NOT
-# performed for the salmon or mouse batches: the only extraction blank belongs
-# to the human batch, which was extracted in a different laboratory from a
-# separate kit purchase, and contamination profiles are lot- and lab-specific.
-# Thermus is removed from all hosts on ecological grounds (see Step 1.2). The
+# Remove reagent contaminants and cross-host index hopping from a pooled
+# multi-host 16S run, validated against host-restricted indicator taxa. Reagent
+# contaminants are identified with the decontam frequency test (Stage A), not with
+# the extraction blank: the only extraction blank belongs to the human batch,
+# which was extracted in a different laboratory from a separate kit purchase, and
+# contamination profiles are lot- and lab-specific. Thermus is removed from all hosts on ecological grounds (see Step 1.2). The
 # approach exploits that the three gut communities are near-disjoint, so the
 # OTHER hosts behave like "blanks" for any focal host: an ASV that appears
 # across hosts is either a reagent contaminant, an index-hopping shadow, or
@@ -51,8 +50,8 @@
 #            abundance (i.e. faint enough to be hopping); keep larger occurrences.
 #
 # VALIDATION: host-restricted markers (Photobacterium/Aliivibrio in salmon;
-# Dubosiella in mammals) are held out of rate estimation; Step 6 confirms their
-# wrong-host occurrences were flagged and removed.
+# Dubosiella in mammals) are held out of rate estimation; the Step 2.6 sweep reports
+# how many of their wrong-host occurrences are flagged at each threshold.
 #
 # DATA NOTES: Illumina NextSeq 2000 (patterned flow cell, ExAmp), SINGLE-indexed
 # (high-hopping configuration). Salmon libraries carry a large sample-specific
@@ -74,30 +73,22 @@
 # downstream to make decisions on each phyloseq independent of removal of 
 # index hopping and suspected contaminants.
 #
-# PIPELINE ORDER
-#   Section 0    Load object (control samples are NOT dropped here; they are
-#                handled in Step 1.2 -- see below)
-#   Section 0b   DNA concentration crosswalk (for decontam)
-#   Step 1       Remove non-target lineages (defines the bacterial denominator)
-#   Step 1.1     Cross-host sharing DEMONSTRATION (read-only: shows shared ASVs
-#                are overwhelmingly faint = artifact, motivating the approach)
-#   Step 1.2     Control inspection (AUDIT ONLY -- the human-batch kit blank and
-#                water control are reported, not used for removal), ecological
-#                removal of Thermus from all hosts, then both controls dropped.
-#   Step 2       Cross-host flags, measured hopping rate, staged removal
-#   Step 2.5     Staged-removal diagnostics (per-sample/per-stage removal, beta
-#                diversity before/after, hopping scatter)
-#   Step 2.6     Publication diagnostics (pairwise ASV sharing, rarefaction,
-#                threshold sensitivity)
-#   Step 2.7     ASV heatmap, flag overlap, removal-quantification table
-#   Step 3       decontam frequency contaminant check (joint)
+# PIPELINE ORDER (each step supports SI Text S6/S7 and Figure S6)
+#   Section 0    Load object
+#   Section 0b   DNA concentration crosswalk (for the decontam frequency test)
+#   Step 1       Remove non-target lineages (chloroplast, mitochondria, eukaryote,
+#                unassigned); defines the bacterial denominator
+#   Step 1.2     Control audit; ecological removal of Thermus from all hosts;
+#                controls dropped; samples with > 5% Thermus flagged
+#   Step 2       Cross-host flags (decontam frequency, decontam prevalence with
+#                other hosts as pseudo-blanks, hopping score), measured hopping
+#                rate from tracers (bootstrap CI), staged removal A-C
+#   Step 2.5     Per-sample removal by stage; samples losing > 10% flagged
+#   Step 2.6     Hopping-score threshold sensitivity sweep
 #   Step 4       Split into per-study objects
-#   Step 5       Standard rare-taxa filter, per study
-#   Step 6       VALID-taxa check (wrong-host markers flagged and removed?)
-#   Step 7       science_summary.txt
-#   End          Contaminant survival check (Thermus/Acinetobacter/Deinococcus
-#                remaining after ALL filtering) + per-study sample diagnostics
-#                (read-depth bars, depth histograms, depth vs alpha diversity)
+#   Step 5       Save per-host objects (5_ps_Salmon_prefilter.rds -> 02_phyloseq.R)
+#   Step 6a      Figure S6 (Bray-Curtis before/after PCoA) and Procrustes tests
+#   End          Samples-of-concern report
 # =============================================================================
 ##
 suppressMessages({
@@ -200,32 +191,10 @@ crosshost_prev_threshold    <- 0.1
 # (staged-removal toggles remove_decontam_freq_stage / remove_crosshost_prev /
 #  remove_likely_hopping are defined together at the STAGED REMOVAL block below.)
 
-# --- Heatmap (Step 2 visualization) -----------------------------------------
-heatmap_max_asvs            <- 150    # cap rows so the all-sample heatmap is readable
-heatmap_only_crosshost      <- TRUE   # TRUE: show cross-host candidates; FALSE: top by reads
 
-# --- Step 3: decontam -------------------------------------------------------
-# post cleaning decontam audit (confirmatory, removes nothing.)
-# this step as written is only an audit, does not remove anything.
-# --- decontam configuration -------------------------------------------------
-# NOTE ON SCOPE: the first two settings drive decontam wherever it runs, which is
-# in TWO places: (a) Step 2, where the frequency flag is COMPUTED and then acted on
-# by Stage A (whole-ASV removal) -- this is the real contaminant removal; and
-# (b) Step 3, a confirmatory re-run on the already-cleaned object that REMOVES
-# NOTHING by default and just writes an audit report. The last three settings apply
-# only to that Step 3 audit.
+# --- decontam configuration (Step 2 frequency flag, acted on by Stage A) ----
 concentration_column_name    <- "DNA_conc"  # sample_data column holding input DNA concentration
-# (decontam-frequency needs this; used in Step 2 AND Step 3)
 decontam_threshold           <- 0.1         # decontam probability cutoff for calling a contaminant
-# (applies to both the Step 2 flag and the Step 3 audit)
-# ---- Step 3 audit only (do not affect the Step 2 removal) ----
-keep_human_in_decontam       <- TRUE        # TRUE: include human samples in the Step 3 audit re-run;
-# FALSE: drop them first (they can distort the frequency fit)
-remove_decontam_hits         <- FALSE       # FALSE: Step 3 is a CHECK ONLY -- it reports contaminants
-# but removes nothing (Stage A in Step 2 already removed the
-# frequency hits). TRUE: additionally delete Step 3's hits.
-decontam_min_hosts_to_remove <- 2           # only matters if remove_decontam_hits = TRUE: a Step 3 hit
-# is deleted only if present in >= this many hosts (guards
 
 
 # --- Step 5: standard rare-taxa filter (per study) --------------------------
@@ -233,9 +202,6 @@ min_relative_abundance  <- 0.005   # keep if peak relab >= this (1%) in >= 1 sam
 min_reads_to_be_present <- 1
 min_prevalence_samples  <- 2
 
-# --- Step 7: summary --------------------------------------------------------
-summary_include_full_sequences <- TRUE
-summary_max_rows_per_list      <- 1000
 
 # --- Sample-of-concern flags (collected across sections, summarized at the end) ---
 # A sample is flagged if it trips any of these thresholds at the relevant section.
@@ -495,23 +461,6 @@ raw_asv_count  <- ntaxa(physeq)
 raw_read_count <- sum(get_sample_by_asv_matrix(physeq))
 
 # Write a list of ASV ids into the summary as "label | domain/genus | note | sequence".
-write_asv_list_to_summary <- function(asv_ids, note_by_id = NULL) {
-  asv_ids <- asv_ids[!is.na(asv_ids)]
-  if (length(asv_ids) == 0) { add_blank_summary_line("  (none)"); return(invisible()) }
-  shown_ids <- head(asv_ids, summary_max_rows_per_list)
-  for (asv_id in shown_ids) {
-    sequence_text <- sequence_by_id[[asv_id]]
-    if (is.null(sequence_text) || is.na(sequence_text)) sequence_text <- asv_id
-    if (!summary_include_full_sequences)
-      sequence_text <- sprintf("%s...(%dbp)", substr(sequence_text, 1, 40), nchar(sequence_text))
-    taxonomy_text <- sprintf("%s/%s", or_else(domain_by_id[asv_id], "NA"),
-                             or_else(genus_by_id[asv_id], "unclassified"))
-    note_text <- if (!is.null(note_by_id)) paste0(" | ", note_by_id[[asv_id]]) else ""
-    add_summary_line("  %-9s | %-30s%s | %s", asv_label_by_id[[asv_id]], taxonomy_text, note_text, sequence_text)
-  }
-  if (length(asv_ids) > length(shown_ids))
-    add_summary_line("  ...(%d more; raise summary_max_rows_per_list)", length(asv_ids) - length(shown_ids))
-}
 
 #<.>..
 # =============================================================================
@@ -591,324 +540,6 @@ depth_per_sample_after_step1  <- rowSums(get_sample_by_asv_matrix(physeq_target)
 counts_after_organelle <- get_sample_by_asv_matrix(physeq_target)   # samples x ASVs
 cat(sprintf("Removed %d non-target ASVs. Remaining: %d samples, %d ASVs.\n",
             length(removed_nontarget_ids), nsamples(physeq_target), ntaxa(physeq_target)))
-#<.>.,
-# =============================================================================
-# STEP 1.1  Cross-host sharing DEMONSTRATION  (read-only; motivates the approach)
-# -----------------------------------------------------------------------------
-# Runs on the POST-ORGANELLE object, BEFORE any cross-host removal, and CHANGES
-# NOTHING. It makes three empirical points that together justify treating the
-# non-focal hosts as pseudo-blanks:
-#   (1) RARITY        -- cross-host ASVs are a small minority of all ASVs, and
-#                        carry a small fraction of each host's reads.
-#   (2) ONE-SIDEDNESS -- when an ASV IS shared, it is overwhelmingly one host's,
-#                        with only a faint shadow elsewhere (home fraction ~1),
-#                        i.e. the index-hopping / contaminant pattern, not genuine
-#                        co-abundant biology.
-#   (3) SHAPE         -- the pairwise abundance scatters show the same thing per
-#                        host pair: genuine sharing would sit on the diagonal and
-#                        in the abundant-in-both corner; artifact shadows hug the axes.
-# Controls (kit blank, water) are excluded so they cannot masquerade as sharing.
-# =============================================================================
-cat("\n========== Step 1.1: cross-host sharing demonstration ==========\n")
-demo_controls <- c(grep(kitblank_sample_pattern, sample_names(physeq_target), ignore.case = TRUE, value = TRUE),
-                   grep(water_sample_pattern,    sample_names(physeq_target), ignore.case = TRUE, value = TRUE))
-demo_samples  <- setdiff(rownames(counts_after_organelle), demo_controls)
-demo_counts   <- counts_after_organelle[demo_samples, , drop = FALSE]
-demo_counts   <- demo_counts[, colSums(demo_counts) > 0, drop = FALSE]
-demo_study    <- as.character(sample_data(physeq_target)[[study_column]])
-names(demo_study) <- sample_names(physeq_target)
-demo_study    <- demo_study[demo_samples]
-demo_hosts    <- sort(unique(demo_study))
-
-if (length(demo_hosts) < 2) {
-  cat("  Fewer than 2 hosts present; cross-host demonstration skipped.\n")
-} else {
-  have_ggplot_11 <- requireNamespace("ggplot2", quietly = TRUE)
-  if (have_ggplot_11) suppressMessages(library(ggplot2))
-  
-  # --- per-host presence, mean per-sample relative abundance, and total reads ---
-  demo_present_by_host <- sapply(demo_hosts, function(h)
-    colSums(demo_counts[demo_study == h, , drop = FALSE] > 0) > 0)
-  demo_relab_by_host <- sapply(demo_hosts, function(h) {
-    sub <- demo_counts[demo_study == h, , drop = FALSE]
-    if (nrow(sub) == 0) return(rep(0, ncol(demo_counts)))
-    colMeans(sub / pmax(rowSums(sub), 1))
-  })
-  demo_reads_by_host <- sapply(demo_hosts, function(h)
-    colSums(demo_counts[demo_study == h, , drop = FALSE]))
-  demo_abundant_cut <- 0.001   # >= 0.1% mean relab in a host counts as "abundant" there
-  
-  demo_n_hosts   <- rowSums(demo_present_by_host)          # per ASV: number of hosts present in
-  demo_multihost <- demo_n_hosts >= 2                       # cross-host ASVs
-  multihost_ids  <- colnames(demo_counts)[demo_multihost]
-  n_asv_total    <- ncol(demo_counts)
-  
-  host_fill <- c(Salmon = "#2e7d32", Mouse = "#c62828", Human = "#1565c0")
-  
-  # ===========================================================================
-  # (1) RARITY
-  #   (1a) how many ASVs are in 1 / 2 / 3 hosts
-  #   (1b) what % of each host's reads sit in cross-host (>=2 host) ASVs
-  # ===========================================================================
-  hosts_tab <- table(factor(demo_n_hosts, levels = seq_along(demo_hosts)))
-  cat("\n(1a) ASVs by number of hosts present in:\n")
-  for (k in seq_along(demo_hosts))
-    cat(sprintf("     in %d host(s): %5d ASVs (%.1f%%)\n",
-                k, hosts_tab[as.character(k)], 100 * hosts_tab[as.character(k)] / n_asv_total))
-  cat(sprintf("     -> cross-host (>=2 hosts): %d of %d ASVs (%.1f%%)\n",
-              length(multihost_ids), n_asv_total, 100 * length(multihost_ids) / n_asv_total))
-  
-  # FOREIGN-ONLY: for each multi-host ASV, count only the reads a host contributes
-  # where it is NOT the ASV's home host (the wrong-host "shadow" reads). Counting
-  # whole-ASV reads instead would sweep in the home-host reads of every dominant
-  # taxon that leaks a faint shadow, inflating this to ~90%.
-  host_total_reads <- colSums(demo_reads_by_host)
-  if (length(multihost_ids)) {
-    mh <- demo_reads_by_host[multihost_ids, , drop = FALSE]   # ASV x host (multi-host ASVs)
-    home_col <- max.col(mh, ties.method = "first")            # each ASV's home host = its max-read column
-    mh[cbind(seq_len(nrow(mh)), home_col)] <- 0               # zero the home-host cell -> foreign reads only
-    host_crosshost_reads <- colSums(mh)
-  } else {
-    host_crosshost_reads <- setNames(rep(0, length(demo_hosts)), demo_hosts)
-  }
-  host_crosshost_pct   <- 100 * host_crosshost_reads / pmax(host_total_reads, 1)
-  global_crosshost_pct <- 100 * sum(host_crosshost_reads) / pmax(sum(host_total_reads), 1)
-  cat("\n(1b) Per-host FOREIGN (wrong-host) reads in cross-host ASVs, as % of host total:\n")
-  for (h in demo_hosts)
-    cat(sprintf("     %-8s: %6.2f%% of reads\n", h, host_crosshost_pct[h]))
-  
-  # compact string for figure titles/captions
-  crosshost_pct_note <- paste(sprintf("%s %.1f%%", demo_hosts, host_crosshost_pct[demo_hosts]), collapse = "  |  ")
-  
-  # write the rarity summary
-  rarity_summary <- data.frame(
-    metric = c(paste0("ASVs_in_", seq_along(demo_hosts), "_hosts"),
-               "crosshost_ASVs", "total_ASVs",
-               paste0("pct_reads_crosshost_", demo_hosts), "pct_reads_crosshost_overall"),
-    value  = c(as.integer(hosts_tab), length(multihost_ids), n_asv_total,
-               round(host_crosshost_pct[demo_hosts], 3), round(global_crosshost_pct, 3)),
-    stringsAsFactors = FALSE)
-  write.csv(rarity_summary, file.path(path_output, "1.1_crosshost_rarity_summary.csv"), row.names = FALSE)
-  
-  if (have_ggplot_11) {
-    # (1a) bar: ASV counts by number of hosts present in
-    hosts_df <- data.frame(n_hosts = factor(seq_along(demo_hosts)),
-                           count = as.integer(hosts_tab))
-    p_counts <- ggplot(hosts_df, aes(n_hosts, count)) +
-      geom_col(fill = c("#c6c6c6", "#d95f02", "#7570b3")[seq_along(demo_hosts)]) +
-      geom_text(aes(label = sprintf("%d\n(%.1f%%)", count, 100 * count / n_asv_total)),
-                vjust = -0.2, size = 3.2, lineheight = 0.9) +
-      scale_y_continuous(expand = expansion(mult = c(0, 0.15))) +
-      labs(title = "Cross-host ASVs are rare",
-           subtitle = sprintf("%d of %d ASVs (%.1f%%) appear in >=2 hosts; the rest are host-exclusive.",
-                              length(multihost_ids), n_asv_total, 100 * length(multihost_ids) / n_asv_total),
-           x = "Number of hosts the ASV is present in", y = "Number of ASVs") +
-      theme_bw(base_size = 11)
-    ggsave(file.path(path_output, "1.1_crosshost_asv_counts_by_nhosts.png"), p_counts, width = 6.5, height = 4.5, dpi = 150)
-    
-    # (1b) bar: per-host % of reads in cross-host ASVs
-    pct_df <- data.frame(host = factor(demo_hosts, levels = demo_hosts),
-                         pct = host_crosshost_pct[demo_hosts])
-    p_pct <- ggplot(pct_df, aes(host, pct, fill = host)) +
-      geom_col() +
-      geom_text(aes(label = sprintf("%.1f%%", pct)), vjust = -0.3, size = 3.4) +
-      scale_fill_manual(values = host_fill, guide = "none") +
-      scale_y_continuous(expand = expansion(mult = c(0, 0.15))) +
-      labs(title = "Cross-host ASVs carry little of each host's reads",
-           subtitle = sprintf("Reads in >=2-host ASVs as a %% of each host's total (overall %.1f%%).", global_crosshost_pct),
-           x = NULL, y = "% of host reads in cross-host ASVs") +
-      theme_bw(base_size = 11)
-    ggsave(file.path(path_output, "1.1_crosshost_readpct_by_host.png"), p_pct, width = 6, height = 4.2, dpi = 150)
-  }
-  
-  # ===========================================================================
-  # (2) ONE-SIDEDNESS: home-fraction distribution of cross-host ASVs
-  #   home fraction = reads in the ASV's dominant host / total reads for that ASV.
-  #   Near 1.0 => overwhelmingly one host's (a thin shadow elsewhere = artifact).
-  # ===========================================================================
-  if (length(multihost_ids) >= 1) {
-    mh_reads      <- demo_reads_by_host[multihost_ids, , drop = FALSE]
-    mh_total      <- rowSums(mh_reads)
-    home_idx      <- max.col(mh_reads, ties.method = "first")
-    home_host_mh  <- demo_hosts[home_idx]
-    home_fraction <- mh_reads[cbind(seq_along(multihost_ids), home_idx)] / pmax(mh_total, 1)
-    
-    home_df <- data.frame(
-      asv = multihost_ids, label = asv_label_by_id[multihost_ids], genus = genus_by_id[multihost_ids],
-      n_hosts = demo_n_hosts[multihost_ids], home_host = home_host_mh,
-      home_fraction = home_fraction, total_reads = mh_total, stringsAsFactors = FALSE)
-    home_df <- home_df[order(-home_df$home_fraction), ]
-    write.csv(home_df, file.path(path_output, "1.1_crosshost_home_fraction.csv"), row.names = FALSE)
-    
-    med_home <- median(home_fraction)
-    pct_ge90 <- 100 * mean(home_fraction >= 0.90)
-    cat(sprintf("\n(2) Cross-host ASVs: median home fraction = %.3f; %.0f%% are >=90%% in one host.\n",
-                med_home, pct_ge90))
-    
-    if (have_ggplot_11) {
-      p_home <- ggplot(home_df, aes(home_fraction, fill = home_host)) +
-        geom_histogram(binwidth = 0.02, boundary = 1, color = "grey25", linewidth = 0.2) +
-        geom_vline(xintercept = 0.90, linetype = 2, color = "grey40") +
-        scale_x_continuous(labels = function(x) paste0(round(100 * x), "%")) +
-        scale_fill_manual(values = host_fill, name = "Home host") +
-        labs(title = "When shared, cross-host ASVs are overwhelmingly one host's",
-             subtitle = sprintf("Home fraction of %d cross-host ASVs; median %.0f%%, %.0f%% are >=90%% one host. Dashed = 90%%.",
-                                length(multihost_ids), 100 * med_home, pct_ge90),
-             x = "Home fraction (reads in dominant host / total ASV reads)",
-             y = "Number of cross-host ASVs") +
-        theme_bw(base_size = 11)
-      ggsave(file.path(path_output, "1.1_crosshost_home_fraction_hist.png"), p_home, width = 8, height = 4.5, dpi = 150)
-    }
-  }
-  
-  # ===========================================================================
-  # (3) SHAPE: per-pair sharing partition + pairwise abundance scatters
-  # ===========================================================================
-  # sharing partition table (per host pair): abundant-in-both / abundant-one / faint-both
-  demo_pairs <- combn(demo_hosts, 2, simplify = FALSE)
-  demo_pair_rows <- list()
-  for (pr in demo_pairs) {
-    a <- pr[1]; b <- pr[2]
-    shared <- demo_present_by_host[, a] & demo_present_by_host[, b]
-    ab_a <- demo_relab_by_host[, a] >= demo_abundant_cut
-    ab_b <- demo_relab_by_host[, b] >= demo_abundant_cut
-    n_shared <- sum(shared)
-    demo_pair_rows[[paste(a, b, sep = "_")]] <- data.frame(
-      host_a = a, host_b = b, shared_asvs = n_shared,
-      abundant_in_both   = sum(shared & ab_a & ab_b),
-      abundant_one_faint = sum(shared & xor(ab_a, ab_b)),
-      faint_in_both      = sum(shared & !ab_a & !ab_b),
-      pct_shared_faint   = if (n_shared > 0) round(100 * sum(shared & !(ab_a & ab_b)) / n_shared, 1) else NA,
-      stringsAsFactors = FALSE)
-  }
-  demo_sharing <- do.call(rbind, demo_pair_rows)
-  write.csv(demo_sharing, file.path(path_output, "1.1_crosshost_sharing_demo.csv"), row.names = FALSE)
-  cat("\n(3) Exact-ASV sharing per host pair:\n"); print(demo_sharing, row.names = FALSE)
-  
-  # list the (few) abundant-in-both ASVs individually
-  demo_abundant_both_rows <- list()
-  for (pr in demo_pairs) {
-    a <- pr[1]; b <- pr[2]
-    shared <- demo_present_by_host[, a] & demo_present_by_host[, b]
-    ids <- colnames(demo_counts)[shared &
-                                   demo_relab_by_host[, a] >= demo_abundant_cut & demo_relab_by_host[, b] >= demo_abundant_cut]
-    for (id in ids) demo_abundant_both_rows[[length(demo_abundant_both_rows) + 1]] <- data.frame(
-      host_pair = paste(a, b, sep = "-"), label = asv_label_by_id[id], genus = genus_by_id[id],
-      relab_pct_a = round(100 * demo_relab_by_host[id, a], 4),
-      relab_pct_b = round(100 * demo_relab_by_host[id, b], 4), stringsAsFactors = FALSE)
-  }
-  if (length(demo_abundant_both_rows) > 0) {
-    demo_abundant_both <- do.call(rbind, demo_abundant_both_rows)
-    write.csv(demo_abundant_both, file.path(path_output, "1.1_crosshost_abundant_in_both.csv"), row.names = FALSE)
-    cat(sprintf("\n%d abundant-in-both ASV(s) (genuine-sharing candidates) -> 1.1_crosshost_abundant_in_both.csv:\n",
-                nrow(demo_abundant_both)))
-    print(demo_abundant_both, row.names = FALSE)
-  } else {
-    cat("\nNo abundant-in-both ASVs in any host pair: full disjointness at the abundance cut.\n")
-  }
-  
-  if (have_ggplot_11) {
-    # stacked bar: shared ASVs by abundance pattern, per pair
-    demo_long <- do.call(rbind, lapply(seq_len(nrow(demo_sharing)), function(i) {
-      row <- demo_sharing[i, ]
-      data.frame(pair = paste(row$host_a, row$host_b, sep = "-"),
-                 category = c("abundant in both", "abundant one / faint other", "faint in both"),
-                 count = c(row$abundant_in_both, row$abundant_one_faint, row$faint_in_both),
-                 stringsAsFactors = FALSE)
-    }))
-    demo_long$category <- factor(demo_long$category,
-                                 levels = c("abundant in both", "abundant one / faint other", "faint in both"))
-    p_demo <- ggplot(demo_long, aes(pair, count, fill = category)) +
-      geom_col() +
-      scale_fill_manual(values = c("abundant in both" = "#1b9e77",
-                                   "abundant one / faint other" = "#d95f02",
-                                   "faint in both" = "#bdbdbd"), name = "Shared-ASV pattern") +
-      labs(title = "Cross-host ASV sharing by abundance pattern (post-organelle, pre-removal)",
-           subtitle = "green = candidate genuine sharing (expected tiny); orange/grey = artifact-like",
-           x = "Host pair", y = "Number of shared ASVs") +
-      theme_bw(base_size = 11)
-    ggsave(file.path(path_output, "1.1_crosshost_sharing_demo.png"), p_demo, width = 7.5, height = 4.5, dpi = 150)
-    
-    # ---- pairwise abundance scatters, coloured by SHARING CATEGORY -------------
-    # category (per ASV, per pair), defined on mean relative abundance:
-    #   abundant in both / abundant one-trace other / trace in both / one host only
-    classify_sharing <- function(ra, rb, pa, pb, cut) {
-      if (pa && pb) {
-        if (ra >= cut && rb >= cut) "abundant in both"
-        else if (ra >= cut || rb >= cut) "abundant one / trace other"
-        else "trace in both"
-      } else "one host only"
-    }
-    cat_levels <- c("abundant in both", "abundant one / trace other", "trace in both", "one host only")
-    cat_cols <- c("abundant in both" = "#1b9e77", "abundant one / trace other" = "#d7191c",
-                  "trace in both" = "#fdae61", "one host only" = "#c6c6c6")
-    
-    relab_rows <- list(); reads_rows <- list()
-    for (pr in demo_pairs) {
-      a <- pr[1]; b <- pr[2]
-      ids <- colnames(demo_counts)[demo_present_by_host[, a] | demo_present_by_host[, b]]
-      if (length(ids) == 0) next
-      pair_label <- paste(a, "vs", b)
-      ra <- demo_relab_by_host[ids, a]; rb <- demo_relab_by_host[ids, b]
-      pa <- demo_present_by_host[ids, a]; pb <- demo_present_by_host[ids, b]
-      category <- factor(mapply(classify_sharing, ra, rb, pa, pb, MoreArgs = list(cut = demo_abundant_cut)),
-                         levels = cat_levels)
-      relab_rows[[pair_label]] <- data.frame(pair = pair_label, x = ra, y = rb, category = category,
-                                             label = asv_label_by_id[ids], genus = genus_by_id[ids], stringsAsFactors = FALSE)
-      reads_rows[[pair_label]] <- data.frame(pair = pair_label, x = demo_reads_by_host[ids, a],
-                                             y = demo_reads_by_host[ids, b], category = category, stringsAsFactors = FALSE)
-    }
-    if (length(relab_rows) > 0) {
-      relab_scatter <- do.call(rbind, relab_rows)
-      reads_scatter <- do.call(rbind, reads_rows)
-      # draw grey background first, categories of interest on top
-      draw_order <- c("one host only", "trace in both", "abundant one / trace other", "abundant in both")
-      relab_scatter <- relab_scatter[order(match(relab_scatter$category, draw_order)), ]
-      reads_scatter <- reads_scatter[order(match(reads_scatter$category, draw_order)), ]
-      
-      scatter_sub <- sprintf("Coloured by sharing category (cut = %.1f%% mean relab). Reads in cross-host ASVs: %s.",
-                             100 * demo_abundant_cut, crosshost_pct_note)
-      relab_pseudo <- 1e-6
-      
-      p_relab <- ggplot(relab_scatter, aes(x + relab_pseudo, y + relab_pseudo, color = category)) +
-        annotate("rect", xmin = demo_abundant_cut, xmax = Inf, ymin = demo_abundant_cut, ymax = Inf,
-                 fill = "#1b9e77", alpha = 0.07) +
-        geom_vline(xintercept = demo_abundant_cut, linetype = 3, color = "grey55") +
-        geom_hline(yintercept = demo_abundant_cut, linetype = 3, color = "grey55") +
-        geom_abline(slope = 1, intercept = 0, linetype = 2, color = "grey50") +
-        geom_point(size = 1.1, alpha = 0.6) +
-        facet_wrap(~ pair, scales = "free") +
-        scale_x_log10() + scale_y_log10() +
-        scale_color_manual(values = cat_cols, breaks = cat_levels, name = "Sharing category", drop = FALSE) +
-        labs(title = "Per-ASV mean relative abundance: host A vs host B (post-organelle, pre-removal)",
-             subtitle = scatter_sub,
-             x = "Mean relative abundance in host A", y = "Mean relative abundance in host B") +
-        guides(color = guide_legend(override.aes = list(size = 2.6, alpha = 1))) +
-        theme_bw(base_size = 10)
-      ggsave(file.path(path_output, "1.1_pairwise_relabundance_scatter.png"), p_relab, width = 11.5, height = 4.6, dpi = 150)
-      
-      p_reads <- ggplot(reads_scatter, aes(x + 1, y + 1, color = category)) +
-        geom_abline(slope = 1, intercept = 0, linetype = 2, color = "grey50") +
-        geom_point(size = 1.1, alpha = 0.6) +
-        facet_wrap(~ pair, scales = "free") +
-        scale_x_log10() + scale_y_log10() +
-        scale_color_manual(values = cat_cols, breaks = cat_levels, name = "Sharing category", drop = FALSE) +
-        labs(title = "Per-ASV total reads (absolute abundance): host A vs host B",
-             subtitle = "Same per-ASV sharing category as the relative-abundance panel (category defined on relative abundance).",
-             x = "Total reads in host A (+1)", y = "Total reads in host B (+1)") +
-        guides(color = guide_legend(override.aes = list(size = 2.6, alpha = 1))) +
-        theme_bw(base_size = 10)
-      ggsave(file.path(path_output, "1.1_pairwise_absabundance_scatter.png"), p_reads, width = 11.5, height = 4.6, dpi = 150)
-      
-      write.csv(relab_scatter[, c("pair", "label", "genus", "x", "y", "category")],
-                file.path(path_output, "1.1_pairwise_shared_relab.csv"), row.names = FALSE)
-    }
-  }
-  cat("\nStep 1.1 wrote: rarity (counts + read%), home-fraction distribution, sharing partition, and pairwise scatters.\n")
-}
-#<.>#..
-
-# BEGIN 
 # =============================================================================
 # STEP 1.2  Control audit + ecological removal
 # -----------------------------------------------------------------------------
@@ -1404,13 +1035,6 @@ foreign_mask <- outer(study_vec, home_host, FUN = function(a, b) a != b)  # samp
 dimnames(foreign_mask) <- list(rownames(counts), colnames(counts))
 col_in <- function(ids) matrix(colnames(counts) %in% ids, nrow(counts), ncol(counts), byrow = TRUE)
 
-# Snapshot the PRE-removal state so the Step 6 VALID check can demonstrate that the
-# foreign-host marker occurrences existed and show which method caught each one.
-counts_preremoval <- counts
-physeq_preremoval <- prune_samples(rownames(counts), physeq_target)
-otu_table(physeq_preremoval) <- otu_table(t(counts_preremoval), taxa_are_rows = TRUE)
-flags_snapshot <- list(decontam_freq = is_decontam_freq, crosshost_prev = is_crosshost_prev,
-                       likely_hopping = is_likely_hopping)
 
 counts_cleaned <- counts
 removal_log <- list()
@@ -1495,85 +1119,21 @@ if (nrow(removal_summary) > 0) {
 }
 #<.>#..
 
-# ----- staged before/after HEATMAPS (reuse the stage masks computed above) -----
-# Same ASVs/samples/ordering across panels: BEFORE -> after A -> after B -> after C,
-# plus a "removed-by-stage" panel. Shows that only Stage A (decontam, whole-ASV)
-# touches home-host cells; B and C are foreign-only.
-have_pheatmap <- requireNamespace("pheatmap", quietly = TRUE)
 # ensure all three stage masks exist (a stage may have been off or had 0 flags)
 empty_mask <- matrix(FALSE, nrow(counts), ncol(counts), dimnames = dimnames(counts))
 if (!exists("maskA")) maskA <- empty_mask
 if (!exists("maskB")) maskB <- empty_mask
 if (!exists("maskC")) maskC <- empty_mask
-if (have_pheatmap && any(maskA | maskB | maskC)) {
-  c0 <- counts
-  cA <- c0; cA[maskA] <- 0
-  cB <- cA; cB[maskB] <- 0
-  cC <- cB; cC[maskC] <- 0
-  touched_hm <- (colSums(maskA) + colSums(maskB) + colSums(maskC)) > 0
-  show_hm <- names(which(touched_hm))
-  show_hm <- head(show_hm[order(-asv_total_reads[show_hm])], heatmap_max_asvs)
-  if (length(show_hm) >= 2) {
-    so <- order(match(study_vec, host_labels)); sp <- rownames(counts)[so]
-    to_mat <- function(cm) { m <- t(log10(cm[so, show_hm, drop = FALSE] + 1)); rownames(m) <- show_hm; m }
-    m0 <- to_mat(c0); mA <- to_mat(cA); mB <- to_mat(cB); mC <- to_mat(cC)
-    stage_mat <- matrix(0L, nrow(counts), ncol(counts), dimnames = dimnames(counts))
-    stage_mat[maskA] <- 1L; stage_mat[maskB] <- 2L; stage_mat[maskC] <- 3L
-    sm <- t(stage_mat[so, show_hm, drop = FALSE]); rownames(sm) <- show_hm
-    
-    ann_col_hm <- data.frame(host = study_vec[sp]); rownames(ann_col_hm) <- sp
-    ann_row_hm <- data.frame(
-      home_host = home_host[show_hm],
-      decontam_freq  = ifelse(is_decontam_freq[show_hm],  "yes", "no"),
-      crosshost_prev = ifelse(is_crosshost_prev[show_hm], "yes", "no"),
-      likely_hopping = ifelse(is_likely_hopping[show_hm], "yes", "no"),
-      stringsAsFactors = FALSE)
-    rownames(ann_row_hm) <- show_hm
-    flv <- c(yes = "#d7191c", no = "#eeeeee")
-    ac <- list(host = setNames(c("#2e7d32","#c62828","#1565c0")[seq_along(host_labels)], host_labels),
-               decontam_freq = flv, crosshost_prev = flv, likely_hopping = flv)
-    ordh <- hclust(dist(m0))$order
-    abund_col <- colorRampPalette(c("white", "#fee08b", "#d73027"))(50)
-    cargs <- list(cluster_rows = FALSE, cluster_cols = FALSE, border_color = NA,
-                  show_colnames = FALSE, show_rownames = (length(show_hm) <= 60),
-                  annotation_col = ann_col_hm, annotation_row = ann_row_hm, annotation_colors = ac,
-                  width = 8.5, height = max(5, min(22, length(show_hm) * 0.13)))
-    do.call(pheatmap::pheatmap, c(list(m0[ordh,,drop=FALSE], color = abund_col,
-                                       main = "0. BEFORE removal (post-step1)",
-                                       filename = file.path(path_output, "2_staged_hm_0_before.png")), cargs))
-    do.call(pheatmap::pheatmap, c(list(mA[ordh,,drop=FALSE], color = abund_col,
-                                       main = "A. after decontam_freq (whole ASV)",
-                                       filename = file.path(path_output, "2_staged_hm_A.png")), cargs))
-    do.call(pheatmap::pheatmap, c(list(mB[ordh,,drop=FALSE], color = abund_col,
-                                       main = "B. after crosshost_prev (foreign only)",
-                                       filename = file.path(path_output, "2_staged_hm_B.png")), cargs))
-    do.call(pheatmap::pheatmap, c(list(mC[ordh,,drop=FALSE], color = abund_col,
-                                       main = "C. after likely_hopping (foreign only) = FINAL",
-                                       filename = file.path(path_output, "2_staged_hm_C_final.png")), cargs))
-    do.call(pheatmap::pheatmap, c(list(sm[ordh,,drop=FALSE],
-                                       color = c("#f7f7f7", "#1b9e77", "#d95f02", "#7570b3"), breaks = c(-0.5,0.5,1.5,2.5,3.5),
-                                       legend_breaks = c(0,1,2,3), legend_labels = c("kept","A decontam","B crosshost","C hopping"),
-                                       main = "Cells removed, colored by stage",
-                                       filename = file.path(path_output, "2_staged_hm_removed_by_stage.png")), cargs))
-    cat(sprintf("Wrote staged heatmaps (%d touched ASVs): 2_staged_hm_0_before/_A/_B/_C_final/_removed_by_stage.png\n",
-                length(show_hm)))
-  }
-}
 #<.>#..
 
 # =============================================================================
-# STEP 2.5  Staged-removal DIAGNOSTICS
-#   - per-sample ASVs removed, colored by stage (+ vs read depth)
-#   - per-sample reads removed, colored by stage (+ vs read depth)
-#   - index-hopping scatter: observed foreign reads vs ASV max abundance
-#   - beta diversity before/after: joint (all samples) + per-host Bray & Jaccard
-# Uses the stage masks (maskA/B/C), counts (before) and counts_cleaned (after).
+# STEP 2.5  Per-sample removal by stage, and flags for samples that lost > 10% of
+#           reads to staged removal (SI Text S7). Uses the stage masks (maskA/B/C).
 # =============================================================================
 cat("\n========== Step 2.5: staged-removal diagnostics ==========\n")
 suppressMessages({ library(ggplot2); library(tidyr) })
 stage_names  <- c("A_decontam_freq", "B_crosshost_prev", "C_likely_hopping")
 stage_masks  <- list(A_decontam_freq = maskA, B_crosshost_prev = maskB, C_likely_hopping = maskC)
-stage_cols   <- c(A_decontam_freq = "#1b9e77", B_crosshost_prev = "#d95f02", C_likely_hopping = "#7570b3")
 depth_before <- rowSums(counts)
 
 # per-sample reads & ASVs removed, by stage
@@ -1604,404 +1164,12 @@ if (length(high_removal_samples) > 0) {
   cat(sprintf("FLAGGED %d sample(s) with > %g%% removed by staged removal.\n",
               length(high_removal_samples), concern_hopping_pct))
 }
-
-# helper: stacked bar of a per-sample-by-stage matrix
-stacked_by_stage <- function(mat, ylab, title, file) {
-  df <- data.frame(sample = rownames(mat), host = study_vec[rownames(mat)], mat, check.names = FALSE)
-  long <- pivot_longer(df, cols = colnames(mat), names_to = "stage", values_to = "value")
-  long$sample <- factor(long$sample, levels = rownames(mat)[order(-rowSums(mat))])
-  long$stage  <- factor(long$stage, levels = names(stage_cols))
-  p <- ggplot(long, aes(sample, value, fill = stage)) +
-    geom_col(width = 0.9) + facet_wrap(~ host, scales = "free_x") +
-    scale_fill_manual(values = stage_cols) +
-    labs(title = title, x = "Sample (ordered by total removed)", y = ylab, fill = "Removal stage") +
-    theme_bw(base_size = 11) +
-    theme(axis.text.x = element_text(angle = 90, hjust = 1, vjust = 0.5, size = 4),
-          panel.grid.major.x = element_blank())
-  ggsave(file.path(path_output, file), p, width = 12, height = 5, dpi = 150)
-}
-stacked_by_stage(reads_removed_mat, "Reads removed",
-                 "Reads removed per sample, by stage", "2_per_sample_reads_removed.png")
-stacked_by_stage(asvs_removed_mat, "Unique ASVs removed",
-                 "Unique ASVs removed per sample, by stage", "2_per_sample_asvs_removed.png")
-
-#Print the average number of ASVs prior to filtration of step 2
-mean(rowSums(counts > 0))
-# Print the average read depth prior to filtration of step 2
-mean(rowSums(counts))
-
-# vs read depth (total removed per sample, points colored by host; one panel per stage facet)
-depth_long <- rbind(
-  data.frame(sample = rownames(counts), host = study_vec[rownames(counts)], depth = depth_before,
-             metric = "reads removed", stage = rep(stage_names, each = nrow(counts)),
-             value = as.vector(reads_removed_mat)),
-  data.frame(sample = rownames(counts), host = study_vec[rownames(counts)], depth = depth_before,
-             metric = "ASVs removed", stage = rep(stage_names, each = nrow(counts)),
-             value = as.vector(asvs_removed_mat)))
-p_depth <- ggplot(depth_long, aes(depth, value, color = stage)) +
-  geom_point(size = 1.4, alpha = 0.8) +
-  facet_wrap(~ metric, scales = "free_y") +
-  scale_color_manual(values = stage_cols) +
-  labs(title = "Per-sample removal vs sequencing depth",
-       x = "Sample read depth (before removal)", y = "Removed (per sample)", color = "Stage") +
-  theme_bw(base_size = 11)
-ggsave(file.path(path_output, "2_removal_vs_depth.png"), p_depth, width = 11, height = 4.5, dpi = 150)
-cat("Wrote per-sample removal-by-stage plots + vs-depth + CSV.\n")
-
-# --- index-hopping scatter: observed foreign reads vs ASV max abundance -------
-# Each point = a foreign-host occurrence of a likely-hopping ASV. The dashed line
-# is the leak-ratio gate context; hopping sits low-left (faint relative to source).
-if (any(is_likely_hopping %in% TRUE)) {
-  asv_max_abundance <- apply(counts, 2, max)
-  hop_pos <- which(is_likely_hopping %in% TRUE)        # integer column positions, never names
-  occ_list <- list()
-  for (j in hop_pos) {
-    hh <- home_host[j]                                  # home host of column j
-    foreign_samp <- which(study_vec != hh & counts[, j] > 0)
-    if (length(foreign_samp) == 0) next
-    occ_list[[length(occ_list) + 1]] <- data.frame(
-      observed = as.numeric(counts[foreign_samp, j]),
-      asv_max  = as.numeric(asv_max_abundance[j]),
-      host     = as.character(study_vec[foreign_samp]),
-      stringsAsFactors = FALSE)
-  }
-  if (length(hop_pos) == 0) {
-    cat("No likely-hopping ASVs; scatter skipped.\n")
-  } else {
-    occ <- if (length(occ_list)) do.call(rbind, occ_list) else data.frame()
-    if (nrow(occ) > 0) {
-      p_hop <- ggplot(occ, aes(asv_max + 1, observed + 1, color = host)) +
-        geom_point(size = 1.3, alpha = 0.7) +
-        geom_abline(slope = 1, intercept = log10(hop_max_leak_ratio), linetype = 2, color = "grey40") +
-        scale_x_log10() + scale_y_log10() +
-        scale_color_manual(values = c(Salmon = "#2e7d32", Mouse = "#c62828", Human = "#1565c0")) +
-        labs(title = "Index hopping: observed foreign reads vs ASV max abundance",
-             subtitle = sprintf("Foreign occurrences of likely-hopping ASVs; dashed = leak ratio %.0f%%",
-                                100 * hop_max_leak_ratio),
-             x = "ASV max abundance across samples (+1, log)",
-             y = "Observed reads in foreign sample (+1, log)", color = "Sample host") +
-        theme_bw(base_size = 11)
-      ggsave(file.path(path_output, "2_hopping_observed_vs_max.png"), p_hop, width = 7.5, height = 6, dpi = 150)
-      cat("Wrote 2_hopping_observed_vs_max.png\n")
-    }
-  }
-}
-
-#<.>#..
-# --- beta diversity before/after: joint + per-host Bray & Jaccard ------------
-if (requireNamespace("vegan", quietly = TRUE)) {
-  # Jaccard (presence/absence) is depth-sensitive, so rarefy before computing it.
-  # We rarefy EACH HOST to ITS OWN minimum depth (not a single global floor): a
-  # global 20K floor would rarefy deep mouse samples (min ~296K) down to 20K,
-  # discarding ~93% of reads and collapsing presence/absence resolution onto a
-  # detection/richness axis. Per-host min-depth keeps the maximum membership signal
-  # each host's data supports. Controls are already dropped (Step 1.2), so the
-  # per-host minimum reflects biological samples only. Bray uses raw (unrarefied).
-  rarefy_to_depth <- function(cm, depth) {
-    keep <- rowSums(cm) >= depth
-    if (sum(keep) < 4) return(cm[keep, , drop = FALSE])
-    r <- vegan::rrarefy(round(cm[keep, , drop = FALSE]), sample = depth)
-    r[, colSums(r) > 0, drop = FALSE]
-  }
-  pcoa_pair <- function(before_cm, after_cm, method) {
-    au <- union(colnames(before_cm), colnames(after_cm))
-    bz <- matrix(0, nrow(before_cm), length(au), dimnames = list(rownames(before_cm), au)); az <- bz
-    bz[, colnames(before_cm)] <- before_cm; az[, colnames(after_cm)] <- after_cm
-    rownames(bz) <- paste0(rownames(before_cm), "__before")
-    rownames(az) <- paste0(rownames(after_cm),  "__after")
-    stacked <- rbind(bz, az)
-    # Jaccard must be presence/absence (binary = TRUE); without it, vegdist computes
-    # the QUANTITATIVE (abundance-weighted) Jaccard, which is a monotone transform of
-    # Bray-Curtis and NOT the presence/absence Jaccard. Bray stays abundance-weighted.
-    d <- if (method == "jaccard") vegan::vegdist(stacked, method = "jaccard", binary = TRUE)
-    else                     vegan::vegdist(stacked, method = method)
-    pc <- cmdscale(d, k = 2)
-    n <- nrow(before_cm)
-    data.frame(sample = rep(rownames(before_cm), 2),
-               stage = rep(c("before", "after"), each = n),
-               Axis1 = pc[, 1], Axis2 = pc[, 2])
-  }
-  host_rare_depth <- setNames(rep(NA_real_, length(host_labels)), host_labels)  # record for subtitle
-  beta_plot <- function(method, file, title) {
-    rows <- list()
-    for (h in host_labels) {
-      sh <- rownames(counts)[study_vec == h]
-      if (length(sh) < 4) next
-      bcm <- counts[sh, colSums(counts[sh, , drop = FALSE]) > 0, drop = FALSE]
-      acm <- counts_cleaned[sh, colSums(counts_cleaned[sh, , drop = FALSE]) > 0, drop = FALSE]
-      if (method == "jaccard") {
-        # rarefy this host to ITS OWN minimum depth (min over this host's samples)
-        host_min_depth <- min(rowSums(bcm))
-        host_rare_depth[h] <<- host_min_depth
-        cat(sprintf("  %s Jaccard: rarefying %d samples to this host's minimum depth = %d reads.\n",
-                    h, nrow(bcm), round(host_min_depth)))
-        bcm <- rarefy_to_depth(bcm, host_min_depth)
-        if (nrow(bcm) < 4) next
-        acm <- rarefy_to_depth(acm[rownames(bcm), , drop = FALSE], host_min_depth)
-        common <- intersect(rownames(bcm), rownames(acm))
-        if (length(common) < 4) next
-        bcm <- bcm[common, , drop = FALSE]; acm <- acm[common, , drop = FALSE]
-      }
-      d <- pcoa_pair(bcm, acm, method); d$host <- h
-      rows[[h]] <- d
-    }
-    if (length(rows) == 0) return(invisible())
-    df <- do.call(rbind, rows); df$stage <- factor(df$stage, levels = c("before", "after"))
-    sub <- if (method == "jaccard")
-      "Per-host shared ordination; Jaccard rarefied to each host's own minimum depth"
-    else "Per-host shared ordination; lines join the same sample"
-    p <- ggplot(df, aes(Axis1, Axis2, color = stage, group = sample)) +
-      geom_line(color = "grey70", linewidth = 0.3) + geom_point(size = 1.6, alpha = 0.85) +
-      facet_wrap(~ host, scales = "free") +
-      scale_color_manual(values = c(before = "#1565c0", after = "#d7191c")) +
-      labs(title = title, subtitle = sub, x = "PCoA 1", y = "PCoA 2", color = NULL) +
-      theme_bw(base_size = 11)
-    ggsave(file.path(path_output, file), p, width = 12, height = 4.5, dpi = 150)
-  }
-  beta_plot("bray",    "2_beta_bray_before_after.png",    "Bray-Curtis PCoA before vs after removal (per host)")
-  beta_plot("jaccard", "2_beta_jaccard_before_after.png", "Jaccard PCoA before vs after removal (per host)")
-  
-  # joint (all samples together) before/after, colored by host
-  joint_rows <- list()
-  for (st in c("before", "after")) {
-    cm <- if (st == "before") counts else counts_cleaned
-    cm <- cm[rowSums(cm) > 0, colSums(cm) > 0, drop = FALSE]
-    d  <- vegan::vegdist(cm, method = "bray")
-    pc <- cmdscale(d, k = 2)
-    joint_rows[[st]] <- data.frame(sample = rownames(cm), host = study_vec[rownames(cm)],
-                                   stage = st, Axis1 = pc[, 1], Axis2 = pc[, 2])
-  }
-  jdf <- do.call(rbind, joint_rows); jdf$stage <- factor(jdf$stage, levels = c("before", "after"))
-  p_joint <- ggplot(jdf, aes(Axis1, Axis2, color = host)) +
-    geom_point(size = 2, alpha = 0.85) + facet_wrap(~ stage) +
-    scale_color_manual(values = c(Salmon = "#2e7d32", Mouse = "#c62828", Human = "#1565c0")) +
-    labs(title = "Joint Bray-Curtis PCoA, all samples: before vs after removal",
-         x = "PCoA 1", y = "PCoA 2", color = "Host") + theme_bw(base_size = 11)
-  ggsave(file.path(path_output, "2_beta_joint_before_after.png"), p_joint, width = 12, height = 5.5, dpi = 150)
-  cat("Wrote beta-diversity before/after: Bray (per-host & joint) and Jaccard (per-host).\n")
-  
-  # --- per-host 4-panel figure: Aitchison & Jaccard, before & after -----------
-  # One figure per host, laid out as a 2x2 grid of independent panels:
-  #   top row    = Aitchison (before | after)
-  #   bottom row = Jaccard   (before | after)
-  # Points are samples, labeled by sample name, colored by read depth.
-  # IMPORTANT ON FACETING: we use facet_wrap on a combined metric x stage factor,
-  # NOT facet_grid(metric ~ stage). facet_grid with scales="free" still SHARES the
-  # x-axis down each column, which would force the Jaccard panels (dissimilarity
-  # ~0-1) onto the Aitchison panels' x-axis (CLR units, range ~+-50) and collapse
-  # every Jaccard point onto a vertical line. facet_wrap frees all four panels.
-  # IMPORTANT ON DEPTH: Jaccard (presence/absence) is depth-sensitive, so we rarefy
-  # each host to ITS OWN minimum depth (see the rarefy_to note below). Aitchison
-  # uses CLR on the full (unrarefied) data -- CLR is compositional and depth-robust.
-  suppressMessages({ library(ggplot2) })
-  have_repel <- requireNamespace("ggrepel", quietly = TRUE)
-  # Rarefy each host's Jaccard to ITS OWN minimum depth (not a global 20K floor).
-  # A global floor rarefies deep mouse samples (min ~296K) down to 20K, discarding
-  # ~93% of reads and collapsing presence/absence onto a detection/richness axis.
-  # Per-host min-depth keeps the maximum membership signal each host supports; no
-  # biological sample is dropped (each host's minimum is, by definition, achievable
-  # by all its samples). Aitchison uses CLR on full data (depth-robust).
-  clr_tx2 <- function(cm, pc = 1) { x <- cm + pc; log(x) - rowMeans(log(x)) }  # CLR for Aitchison
-  rarefy_to <- function(cm, depth) {
-    if (!requireNamespace("vegan", quietly = TRUE)) return(cm)
-    keep <- rowSums(cm) >= depth                 # at least the target (all samples clear their own min)
-    if (sum(keep) < 4) return(cm[keep, , drop = FALSE])
-    r <- vegan::rrarefy(round(cm[keep, , drop = FALSE]), sample = depth)
-    r[, colSums(r) > 0, drop = FALSE]
-  }
-  shared_pcoa <- function(before_cm, after_cm, metric) {
-    au <- union(colnames(before_cm), colnames(after_cm))
-    bz <- matrix(0, nrow(before_cm), length(au), dimnames = list(rownames(before_cm), au)); az <- bz
-    bz[, colnames(before_cm)] <- before_cm; az[, colnames(after_cm)] <- after_cm
-    if (metric == "Aitchison") {
-      M <- rbind(clr_tx2(bz), clr_tx2(az)); d <- dist(M)   # CLR + Euclidean = Aitchison
-    } else {
-      M <- rbind(bz, az); d <- vegan::vegdist(M, method = "jaccard", binary = TRUE)
-    }
-    pc <- cmdscale(d, k = 2)
-    n <- nrow(before_cm)
-    data.frame(sample = rep(rownames(before_cm), 2),
-               stage = rep(c("before", "after"), each = n),
-               metric = metric, Axis1 = pc[, 1], Axis2 = pc[, 2])
-  }
-  for (h in host_labels) {
-    sh <- rownames(counts)[study_vec == h]
-    if (length(sh) < 4) { cat(sprintf("  4-panel %s skipped (n=%d).\n", h, length(sh))); next }
-    bcm <- counts[sh, colSums(counts[sh, , drop = FALSE]) > 0, drop = FALSE]
-    acm <- counts_cleaned[sh, colSums(counts_cleaned[sh, , drop = FALSE]) > 0, drop = FALSE]
-    depth_h <- rowSums(counts[sh, , drop = FALSE])          # original read depth per sample
-    
-    # Aitchison on FULL data (CLR; compositional, depth-robust)
-    df_ait <- shared_pcoa(bcm, acm, "Aitchison")
-    
-    # Jaccard on data rarefied to THIS HOST'S minimum depth (retains all samples)
-    host_min_depth <- min(depth_h)
-    cat(sprintf("  %s rarefaction: rarefying all %d samples to this host's minimum depth = %d reads (no samples dropped).\n",
-                h, length(sh), round(host_min_depth)))
-    bcm_r <- rarefy_to(bcm, host_min_depth)
-    df_jac <- if (nrow(bcm_r) >= 4) {
-      acm_r <- acm[rownames(bcm_r), , drop = FALSE]
-      acm_r <- rarefy_to(acm_r, host_min_depth)
-      common_r <- intersect(rownames(bcm_r), rownames(acm_r))
-      if (length(common_r) >= 4)
-        shared_pcoa(bcm_r[common_r, , drop = FALSE], acm_r[common_r, , drop = FALSE], "Jaccard")
-      else NULL
-    } else { cat(sprintf("  %s Jaccard skipped (<4 samples).\n", h)); NULL }
-    
-    df_h <- rbind(df_ait, df_jac)
-    df_h$depth <- depth_h[df_h$sample]
-    df_h$stage  <- factor(df_h$stage,  levels = c("before", "after"))
-    df_h$metric <- factor(df_h$metric, levels = c("Aitchison", "Jaccard"))
-    # IMPORTANT: use facet_wrap on a COMBINED metric x stage factor, NOT
-    # facet_grid(metric ~ stage). facet_grid with scales="free" still SHARES the
-    # x-axis down each column and the y-axis across each row -- so the Jaccard row
-    # (dissimilarity ~0-1) is forced onto the Aitchison row's x-axis (CLR units,
-    # range ~+-50), collapsing every Jaccard point onto a vertical line at x~=0.
-    # facet_wrap frees all four panels independently, giving each metric its own
-    # honest scale. Ordered so the layout reads: Aitchison before/after on top row,
-    # Jaccard before/after on the bottom row.
-    df_h$panel <- factor(paste(df_h$metric, df_h$stage, sep = " - "),
-                         levels = c("Aitchison - before", "Aitchison - after",
-                                    "Jaccard - before",   "Jaccard - after"))
-    p <- ggplot(df_h, aes(Axis1, Axis2, color = depth, label = sample)) +
-      geom_point(size = 2.4) +
-      facet_wrap(~ panel, scales = "free", nrow = 2) +
-      scale_color_viridis_c(option = "plasma", trans = "log10", name = "Read depth") +
-      labs(title = sprintf("%s: PCoA before vs after removal", h),
-           subtitle = sprintf("Aitchison = CLR (full data); Jaccard = rarefied to host min (%d reads); colored by read depth",
-                              round(host_min_depth)),
-           x = "PCoA 1", y = "PCoA 2") +
-      theme_bw(base_size = 11)
-    p <- if (have_repel)
-      p + ggrepel::geom_text_repel(size = 2, max.overlaps = 30, show.legend = FALSE, color = "grey20")
-    else p + geom_text(size = 2, vjust = -0.6, show.legend = FALSE, color = "grey20")
-    stub <- gsub("[^A-Za-z0-9]+", "_", h)
-    ggsave(file.path(path_output, sprintf("2_beta_4panel_%s.png", stub)), p, width = 10, height = 9, dpi = 150)
-  }
-  cat("Wrote per-host 4-panel PCoA figures (Aitchison CLR full / Jaccard rarefied to each host's own minimum depth).\n")
-} else {
-  cat("Beta diversity skipped (need package 'vegan').\n")
-}
-
 #<.>#..
 # =============================================================================
-# STEP 2.6  PUBLICATION DIAGNOSTICS
-#   (1) pairwise exact-ASV sharing between hosts  -> tests the disjointness
-#       assumption that licenses "other hosts as blanks"
-#   (2) rarefaction curves                        -> justifies the rare filter /
-#       confirms adequate sequencing depth
-#   (3) threshold sensitivity sweep               -> shows results are stable across
-#       a range of the key thresholds (UNCROSS2 recommends multi-threshold testing)
+# STEP 2.6  Hopping-score threshold sensitivity sweep (SI Text S6: moving the 0.5
+#           threshold between 0.4 and 0.6 changes the number of flagged ASVs little)
 # =============================================================================
-cat("\n========== Step 2.6: publication diagnostics ==========\n")
-
-# --- (1) pairwise exact-ASV sharing ------------------------------------------
-# For each host pair, count ASVs present (>0 reads) in BOTH, split by abundance
-# pattern: "abundant in both" (genuine sharing), "abundant in one / faint in other"
-# (hopping or contaminant shadow), "faint in both" (low-level / noise). The
-# disjointness premise predicts: mammal-mammal pair has the few genuine shared
-# ASVs; any salmon-mammal sharing is overwhelmingly faint (artifact).
-present_by_host <- sapply(host_labels, function(h) colSums(counts[study_vec == h, , drop = FALSE]) > 0)
-relab_mean_by_host <- sapply(host_labels, function(h) {
-  sub <- counts[study_vec == h, , drop = FALSE]
-  if (nrow(sub) == 0) return(rep(0, ncol(counts)))
-  colMeans(sub / pmax(rowSums(sub), 1))
-})
-abundant_cut <- 0.001  # >=0.1% mean relab in a host = "abundant" there
-pair_rows <- list()
-hp <- combn(host_labels, 2, simplify = FALSE)
-for (pr in hp) {
-  a <- pr[1]; b <- pr[2]
-  shared <- present_by_host[, a] & present_by_host[, b]
-  ab_a <- relab_mean_by_host[, a] >= abundant_cut
-  ab_b <- relab_mean_by_host[, b] >= abundant_cut
-  pair_rows[[paste(a, b, sep = "_")]] <- data.frame(
-    host_a = a, host_b = b,
-    shared_asvs        = sum(shared),
-    abundant_in_both   = sum(shared & ab_a & ab_b),
-    abundant_one_faint = sum(shared & xor(ab_a, ab_b)),
-    faint_in_both      = sum(shared & !ab_a & !ab_b),
-    pct_of_a_shared    = round(100 * sum(shared) / sum(present_by_host[, a]), 2),
-    pct_of_b_shared    = round(100 * sum(shared) / sum(present_by_host[, b]), 2),
-    stringsAsFactors = FALSE)
-}
-pairwise_sharing <- do.call(rbind, pair_rows)
-write.csv(pairwise_sharing, file.path(path_output, "2_pairwise_asv_sharing.csv"), row.names = FALSE)
-cat("Pairwise exact-ASV sharing (tests host disjointness):\n"); print(pairwise_sharing, row.names = FALSE)
-
-# IDENTIFY the abundant-in-both ASVs per pair. These are the only candidates for
-# GENUINE cross-host sharing, so it is worth seeing exactly what they are. For each
-# we report genus, home host, total reads, and mean relab in BOTH hosts of the pair.
-# Interpretation aid: an ASV can clear the 0.1% "abundant" cut in a SHALLOW/low-
-# diversity host simply because relative abundance has a small denominator there --
-# so a hopping shadow can look "abundant in both". Comparing the two per-host relabs
-# (and the home host) shows whether it is genuinely abundant in both or depth-inflated:
-#   - similar relab in both, home = one of the pair      -> plausibly genuine generalist
-#   - much higher in its home, just over the cut in other -> depth-inflated shadow
-#   - a known reagent contaminant genus, abundant everywhere -> contaminant, not biology
-abundant_both_rows <- list()
-for (pr in hp) {
-  a <- pr[1]; b <- pr[2]
-  shared <- present_by_host[, a] & present_by_host[, b]
-  ids <- colnames(counts)[shared &
-                            relab_mean_by_host[, a] >= abundant_cut & relab_mean_by_host[, b] >= abundant_cut]
-  for (id in ids) {
-    abundant_both_rows[[length(abundant_both_rows) + 1]] <- data.frame(
-      host_pair   = paste(a, b, sep = "-"),
-      asv         = id,
-      label       = asv_label_by_id[id],
-      genus       = genus_by_id[id],
-      home_host   = home_host[id],
-      total_reads = round(asv_total_reads[id]),
-      relab_a     = round(100 * relab_mean_by_host[id, a], 4),   # % in host_a
-      relab_b     = round(100 * relab_mean_by_host[id, b], 4),   # % in host_b
-      stringsAsFactors = FALSE)
-  }
-}
-if (length(abundant_both_rows) > 0) {
-  abundant_both <- do.call(rbind, abundant_both_rows)
-  names(abundant_both)[7:8] <- c("relab_pct_a", "relab_pct_b")
-  write.csv(abundant_both, file.path(path_output, "2_pairwise_abundant_in_both.csv"), row.names = FALSE)
-  cat("\nAbundant-in-both ASVs (genuine-sharing candidates; check home host & per-host relab):\n")
-  print(abundant_both[, c("host_pair", "genus", "home_host", "total_reads", "relab_pct_a", "relab_pct_b")],
-        row.names = FALSE)
-  cat("Wrote 2_pairwise_abundant_in_both.csv\n")
-} else {
-  cat("\nNo abundant-in-both ASVs in any pair (full disjointness at the abundance cut).\n")
-}
-
-# the key reviewer-facing number: abundant-in-both should be tiny, esp. salmon-mammal
-png(file.path(path_output, "2_pairwise_asv_sharing.png"), width = 850, height = 500, res = 120)
-par(mar = c(7, 4.5, 3, 8))
-shm <- t(as.matrix(pairwise_sharing[, c("abundant_in_both", "abundant_one_faint", "faint_in_both")]))
-colnames(shm) <- paste(pairwise_sharing$host_a, pairwise_sharing$host_b, sep = "-")
-barplot(shm, beside = FALSE, las = 2, col = c("#1b9e77", "#d95f02", "#cccccc"),
-        ylab = "Shared ASVs", main = "Exact-ASV sharing per host pair")
-legend("topright", inset = c(-0.28, 0), xpd = TRUE, bty = "n",
-       fill = c("#1b9e77", "#d95f02", "#cccccc"),
-       legend = c("abundant in both", "abundant one/faint", "faint in both"))
-dev.off()
-cat("Wrote 2_pairwise_asv_sharing.csv + .png\n")
-
-# --- (2) rarefaction curves --------------------------------------------------
-if (requireNamespace("vegan", quietly = TRUE)) {
-  png(file.path(path_output, "2_rarefaction_curves.png"), width = 900, height = 600, res = 120)
-  host_col <- c(Salmon = "#2e7d32", Mouse = "#c62828", Human = "#1565c0")[study_vec[rownames(counts)]]
-  cm_rare <- round(counts)
-  # coarse step: ~50 evaluation points on the deepest sample (fine enough to see a
-  # plateau, fast enough to finish quickly). Tying step to MIN depth was the slow bug.
-  step_sz <- max(2000, floor(max(rowSums(cm_rare)) / 50))
-  vegan::rarecurve(cm_rare, step = step_sz, col = host_col, label = FALSE,
-                   xlab = "Sequencing depth (reads)", ylab = "Observed ASVs",
-                   main = "Rarefaction curves (per sample, colored by host)")
-  legend("bottomright", bty = "n", lty = 1,
-         col = host_col[!duplicated(study_vec[rownames(cm_rare)])],
-         legend = unique(study_vec[rownames(cm_rare)]))
-  dev.off()
-  cat("Wrote 2_rarefaction_curves.png (curves plateauing = adequate depth).\n")
-} else {
-  cat("Rarefaction skipped (need 'vegan').\n")
-}
+cat("\n========== Step 2.6: hopping-score threshold sweep ==========\n")
 
 # --- (3) threshold sensitivity sweep -----------------------------------------
 # Re-threshold the (already computed) hop_score and leak_ratio across a grid, and
@@ -2051,234 +1219,6 @@ dev.off()
 cat("Wrote 2_threshold_sweep.csv + .png (flat region = robust to threshold).\n")
 
 # =============================================================================
-# STEP 2.7  Heatmap of ASVs across all samples (composite + per-flag tracks) and
-#           flag-OVERLAP across the three methods (counts bar, UpSet-style plot,
-#           status heatmap), plus a per-method removal-quantification table.
-# =============================================================================
-cat("\n========== Step 2.7: cross-host heatmap + flag overlap ==========\n")
-have_pheatmap <- requireNamespace("pheatmap", quietly = TRUE)
-
-# choose which ASVs to display (cap for readability)
-candidate_ids <- if (heatmap_only_crosshost) colnames(counts)[is_crosshost] else colnames(counts)
-candidate_ids <- candidate_ids[order(-asv_total_reads[candidate_ids])]
-show_ids      <- head(candidate_ids, heatmap_max_asvs)
-
-if (length(show_ids) >= 2 && have_pheatmap) {
-  # cells: log10(reads+1), samples ordered by host
-  sample_order <- order(match(study_vec, host_labels))
-  mat <- t(log10(counts[sample_order, show_ids, drop = FALSE] + 1))   # ASVs x samples
-  
-  # column annotation: host
-  ann_col <- data.frame(host = study_vec[sample_order]); rownames(ann_col) <- rownames(counts)[sample_order]
-  
-  # row annotations: composite per-host read share + each flag
-  rp <- reads_per_host[show_ids, , drop = FALSE]
-  rp_frac <- rp / rowSums(rp)
-  ann_row <- data.frame(
-    home_host       = home_host[show_ids],
-    pct_Salmon      = if ("Salmon" %in% colnames(rp_frac)) round(100 * rp_frac[, "Salmon"]) else 0,
-    pct_Mouse       = if ("Mouse"  %in% colnames(rp_frac)) round(100 * rp_frac[, "Mouse"])  else 0,
-    pct_Human       = if ("Human"  %in% colnames(rp_frac)) round(100 * rp_frac[, "Human"])  else 0,
-    likely_hopping  = ifelse(is_likely_hopping[show_ids], "yes", "no"),
-    decontam_freq   = ifelse(is_decontam_freq[show_ids],  "yes", "no"),
-    crosshost_prev  = ifelse(is_crosshost_prev[show_ids], "yes", "no"),
-    stringsAsFactors = FALSE)
-  rownames(ann_row) <- show_ids
-  rownames(mat)     <- show_ids
-  
-  flag_levels <- c(yes = "#d7191c", no = "#eeeeee")
-  ann_colors <- list(
-    host           = setNames(c("#2e7d32", "#c62828", "#1565c0")[seq_along(host_labels)], host_labels),
-    likely_hopping = flag_levels, decontam_freq = flag_levels, crosshost_prev = flag_levels)
-  
-  pheatmap::pheatmap(mat,
-                     cluster_cols = FALSE, cluster_rows = TRUE,
-                     show_colnames = FALSE, show_rownames = (length(show_ids) <= 60),
-                     annotation_col = ann_col, annotation_row = ann_row, annotation_colors = ann_colors,
-                     color = colorRampPalette(c("white", "#fee08b", "#d73027"))(50),
-                     main = sprintf("ASVs x samples (log10 reads+1) -- %d %sASVs",
-                                    length(show_ids), if (heatmap_only_crosshost) "cross-host " else ""),
-                     filename = file.path(path_output, "2_asv_sample_heatmap.png"),
-                     width = 11, height = max(5, min(22, length(show_ids) * 0.13)))
-  cat("Wrote 2_asv_sample_heatmap.png\n")
-} else if (!have_pheatmap) {
-  cat("Heatmap skipped: install.packages('pheatmap').\n")
-} else {
-  cat("Heatmap skipped: too few ASVs to show.\n")
-}
-
-# composite per-host total track (sum of all ASVs per host) -- simple bar
-png(file.path(path_output, "2_composite_reads_by_host.png"), width = 600, height = 500, res = 110)
-barplot(sapply(host_labels, function(h) sum(counts[study_vec == h, ])),
-        col = c("#2e7d32", "#c62828", "#1565c0")[seq_along(host_labels)],
-        names.arg = host_labels, ylab = "Total reads", main = "Composite reads by host")
-dev.off()
-cat("Wrote 2_composite_reads_by_host.png\n")
-
-# ----- D. Flag OVERLAP across the three methods ------------------------------
-# What is flagged, by which method, and where the methods overlap. UpSet-style
-# intersections + per-method counts + a flag-status heatmap + a CSV. The overlap
-# structure tells you WHY each ASV is flagged: all-three = high-confidence
-# artifact; hopping-only = clean index hopping; crosshost-prev-only = the
-# aggressive set to review rather than auto-remove.
-cat("\n--- Step 2.7D: flag overlap ---\n")
-flags_df <- data.frame(
-  asv            = colnames(counts),
-  decontam_freq  = is_decontam_freq[colnames(counts)]  %in% TRUE,
-  crosshost_prev = is_crosshost_prev[colnames(counts)] %in% TRUE,
-  likely_hopping = is_likely_hopping[colnames(counts)] %in% TRUE,
-  stringsAsFactors = FALSE)
-method_cols <- c("decontam_freq", "crosshost_prev", "likely_hopping")
-flags_df$n_methods <- rowSums(flags_df[, method_cols])
-flagged_df <- flags_df[flags_df$n_methods > 0, , drop = FALSE]
-
-if (nrow(flagged_df) > 0) {
-  flagged_df$combo <- apply(flagged_df[, method_cols], 1, function(r)
-    paste(method_cols[as.logical(r)], collapse = "+"))
-  overlap_out <- data.frame(flagged_df,
-                            label = asv_label_by_id[flagged_df$asv], genus = genus_by_id[flagged_df$asv],
-                            home_host = home_host[flagged_df$asv], total_reads = round(asv_total_reads[flagged_df$asv]))
-  overlap_out <- overlap_out[order(-overlap_out$n_methods, -overlap_out$total_reads), ]
-  write.csv(overlap_out, file.path(path_output, "2_flag_overlap.csv"), row.names = FALSE)
-  
-  counts_by_method <- sapply(method_cols, function(m) sum(flags_df[[m]]))
-  cat("ASVs flagged per method:\n"); print(counts_by_method)
-  cat(sprintf("Any flag: %d of %d ASVs\n", nrow(flagged_df), nrow(flags_df)))
-  
-  png(file.path(path_output, "2_flag_counts.png"), width = 600, height = 450, res = 120)
-  par(mar = c(8, 4.5, 3, 1))
-  barplot(counts_by_method, col = c("#1b9e77", "#d95f02", "#7570b3"),
-          las = 2, ylab = "ASVs flagged", main = "ASVs flagged per method")
-  dev.off()
-  
-  combo_counts <- sort(table(flagged_df$combo), decreasing = TRUE)
-  png(file.path(path_output, "2_flag_upset.png"), width = 900, height = 600, res = 120)
-  par(mar = c(13, 4.5, 3, 1))
-  bp <- barplot(as.numeric(combo_counts), names.arg = names(combo_counts), las = 2,
-                col = "#444444", ylab = "ASVs in this combination",
-                main = "Flag combinations (UpSet-style)")
-  text(bp, as.numeric(combo_counts), labels = as.numeric(combo_counts), pos = 3, cex = 0.8, xpd = TRUE)
-  dev.off()
-  
-  if (have_pheatmap && nrow(flagged_df) >= 2) {
-    fm <- as.matrix(flagged_df[, method_cols]) + 0
-    rownames(fm) <- flagged_df$asv
-    ord <- order(flagged_df$combo, -asv_total_reads[flagged_df$asv])
-    ann_row_fl <- data.frame(home_host = home_host[flagged_df$asv]); rownames(ann_row_fl) <- flagged_df$asv
-    pheatmap::pheatmap(fm[ord, , drop = FALSE],
-                       cluster_rows = FALSE, cluster_cols = FALSE, border_color = NA,
-                       show_rownames = (nrow(fm) <= 60), show_colnames = TRUE, annotation_row = ann_row_fl,
-                       color = c("#eeeeee", "#d7191c"), breaks = c(-0.5, 0.5, 1.5), legend = FALSE,
-                       main = sprintf("Flag status of %d flagged ASVs (red = flagged)", nrow(flagged_df)),
-                       filename = file.path(path_output, "2_flag_status_heatmap.png"),
-                       width = 4.5, height = max(4, min(22, nrow(flagged_df) * 0.06)))
-  }
-  cat("Flag combinations:\n"); print(combo_counts)
-  cat("Wrote 2_flag_counts.png, 2_flag_upset.png, 2_flag_status_heatmap.png, 2_flag_overlap.csv\n")
-} else {
-  cat("No ASVs flagged by any method; overlap plots skipped.\n")
-}
-
-# ----- F. QUANTIFY what each method would remove (ASVs + reads) ---------------
-# One table: for each method (and the union), how many ASVs it flags and how many
-# reads those ASVs carry, overall and as a fraction. This is the "what was removed"
-# accounting that also feeds the science summary.
-quantify_removal <- function(mask) {
-  ids <- colnames(counts)[mask %in% TRUE]
-  reads <- if (length(ids)) sum(counts[, ids, drop = FALSE]) else 0
-  # foreign-only reads (what a foreign-occurrence removal would take)
-  foreign_reads <- if (length(ids)) {
-    fm <- outer(study_vec, home_host[ids], FUN = function(a, b) a != b)
-    sum(counts[, ids, drop = FALSE][fm])
-  } else 0
-  data.frame(asvs = length(ids), asv_pct = 100 * length(ids) / ncol(counts),
-             reads_wholeASV = reads, reads_pct = 100 * reads / sum(counts),
-             reads_foreignOnly = foreign_reads,
-             reads_foreign_pct = 100 * foreign_reads / sum(counts))
-}
-removal_quant <- rbind(
-  decontam_freq  = quantify_removal(is_decontam_freq),
-  crosshost_prev = quantify_removal(is_crosshost_prev),
-  likely_hopping = quantify_removal(is_likely_hopping),
-  any_flag       = quantify_removal(is_decontam_freq | is_crosshost_prev | is_likely_hopping),
-  two_or_more    = quantify_removal((is_decontam_freq + is_crosshost_prev + is_likely_hopping) >= 2),
-  all_three      = quantify_removal((is_decontam_freq + is_crosshost_prev + is_likely_hopping) == 3))
-removal_quant <- round(removal_quant, 2)
-cat("\nRemoval quantification (ASVs & reads each method would take):\n")
-print(removal_quant)
-write.csv(data.frame(method = rownames(removal_quant), removal_quant),
-          file.path(path_output, "2_removal_quantification.csv"), row.names = FALSE)
-
-# visualize: grouped bars of % ASVs and % reads (whole-ASV) per method
-png(file.path(path_output, "2_removal_quantification.png"), width = 850, height = 550, res = 120)
-par(mar = c(8, 4.5, 3, 1))
-qm <- t(as.matrix(removal_quant[, c("asv_pct", "reads_pct")]))
-barplot(qm, beside = TRUE, las = 2, col = c("#7570b3", "#d95f02"),
-        ylab = "% of all ASVs / reads", main = "What each method would remove")
-legend("topright", bty = "n", fill = c("#7570b3", "#d95f02"),
-       legend = c("% of ASVs", "% of reads (whole ASV)"))
-dev.off()
-cat("Wrote 2_removal_quantification.csv and 2_removal_quantification.png\n")
-
-# =============================================================================
-# STEP 3  decontam frequency contaminant check (joint)
-# -----------------------------------------------------------------------------
-# Re-runs decontam frequency on physeq_flagged (the staged-cleaned object) as a
-# canonical, standalone contaminant report written to disk. By default this is a
-# CHECK only (remove_decontam_hits = FALSE); set it TRUE to additionally drop
-# contaminants present in >= decontam_min_hosts_to_remove hosts. Note Stage A
-# already removed the Step-2 decontam-frequency hits, so this pass reflects the
-# post-removal state -- expect few or no further contaminants.
-# =============================================================================
-cat("\n========== Step 3: decontam frequency ==========\n")
-physeq_for_decontam <- physeq_flagged
-if (!keep_human_in_decontam) {
-  non_human <- sample_names(physeq_flagged)[
-    !grepl("human", sample_data(physeq_flagged)[[study_column]], ignore.case = TRUE)]
-  physeq_for_decontam <- prune_taxa(taxa_sums(prune_samples(non_human, physeq_flagged)) > 0,
-                                    prune_samples(non_human, physeq_flagged))
-}
-decontam_results <- NULL; removed_contaminant_ids <- character(0)
-decontam_pkg_ok   <- requireNamespace("decontam", quietly = TRUE)
-conc_present      <- concentration_column_name %in% colnames(sample_data(physeq_for_decontam))
-conc_values       <- if (conc_present) as.numeric(sample_data(physeq_for_decontam)[[concentration_column_name]]) else NULL
-conc_usable       <- conc_present && !any(is.na(conc_values) | conc_values <= 0)
-
-if (!decontam_pkg_ok) {
-  decontam_status <- "SKIPPED: 'decontam' not installed"
-} else if (!conc_present) {
-  decontam_status <- sprintf("SKIPPED: column '%s' absent", concentration_column_name)
-} else if (!conc_usable) {
-  decontam_status <- sprintf("SKIPPED: %d sample(s) missing/non-positive concentration",
-                             sum(is.na(conc_values) | conc_values <= 0))
-} else {
-  study_for_decontam <- as.character(sample_data(physeq_for_decontam)[[study_column]])
-  calls <- decontam::isContaminant(physeq_for_decontam, method = "frequency", conc = conc_values,
-                                   batch = study_for_decontam, threshold = decontam_threshold)
-  dc_counts <- get_sample_by_asv_matrix(physeq_for_decontam)
-  presence_by_host <- sapply(sort(unique(study_for_decontam)),
-                             function(h) colSums(dc_counts[study_for_decontam == h, , drop = FALSE] > 0))
-  if (is.null(dim(presence_by_host))) presence_by_host <- matrix(presence_by_host, ncol = length(unique(study_for_decontam)))
-  # NOTE: distinct name -- do NOT overwrite the Step 2 'n_hosts_present', which the
-  # Step 7 summary still references for the top-hopping list.
-  dc_n_hosts_present <- rowSums(presence_by_host > 0); names(dc_n_hosts_present) <- colnames(dc_counts)
-  decontam_results <- data.frame(asv = rownames(calls), label = asv_label_by_id[rownames(calls)],
-                                 p_frequency = round(calls$p, 4), is_contaminant = calls$contaminant,
-                                 n_hosts_present = dc_n_hosts_present[rownames(calls)], Genus = genus_by_id[rownames(calls)],
-                                 stringsAsFactors = FALSE)
-  decontam_results <- decontam_results[order(decontam_results$is_contaminant != TRUE, decontam_results$p_frequency), ]
-  write.csv(decontam_results, file.path(path_output, "3_decontam_frequency_results.csv"), row.names = FALSE)
-  decontam_status <- sprintf("RUN: %d contaminants of %d ASVs", sum(calls$contaminant, na.rm = TRUE), nrow(calls))
-  if (remove_decontam_hits) {
-    removed_contaminant_ids <- decontam_results$asv[decontam_results$is_contaminant %in% TRUE &
-                                                      decontam_results$n_hosts_present >= decontam_min_hosts_to_remove]
-    physeq_flagged <- prune_taxa(setdiff(taxa_names(physeq_flagged), removed_contaminant_ids), physeq_flagged)
-  }
-}
-cat(decontam_status, "\n")
-
-
-# =============================================================================
 # STEP 4  Split into per-study objects
 # =============================================================================
 cat("\n========== Step 4: split by study ==========\n")
@@ -2294,8 +1234,10 @@ for (one_study in all_study_labels) {
 #<.>#..
 
 # =============================================================================
-# STEP 5  Standard rare-taxa filter, applied to each study separately
-# Exploration purposes only. 
+# STEP 5  Save the per-host objects. 5_ps_Salmon_prefilter.rds is the input to
+#         02_phyloseq.R (which applies the manuscript's rare-taxa filter). The
+#         Step 5 rare-taxa-filtered objects are used only as Procrustes targets in
+#         Step 6a.
 # =============================================================================
 cat("\n========== Step 5: rare-taxa filter (per study) ==========\n")
 filter_rare_taxa_in_one_study <- function(one_study_object) {
@@ -2331,492 +1273,17 @@ for (one_study in all_study_labels) {
 
 #<.>#..
 # =============================================================================
-# STEP 6  VALID-taxa check: do host-restricted markers appear in the WRONG host,
-#         were those occurrences flagged, and were they removed?
-# -----------------------------------------------------------------------------
-# These markers (Photobacterium/Aliivibrio salmon; Dubosiella mammal) are
-# genuinely host-restricted, so any foreign-host occurrence is by construction a
-# hopped/contaminant read. The check is evaluated on the PRE-removal snapshot so
-# it can show (a) the foreign-host occurrences existed, (b) which flag method
-# caught each, and (c) that they were removed (reads removed -> reads remaining).
-# These markers were held out of rate estimation, so this is independent validation.
-# =============================================================================
-cat("\n========== Step 6: VALID-taxa check (detection + removal proof) ==========\n")
-
-foreign_valid_for_study <- function(one_study) {
-  if (one_study %in% salmon_study_labels) {
-    list(genera = valid_mammal_genera, families = valid_mammal_families)
-  } else {
-    list(genera = valid_salmon_genera, families = character(0))
-  }
-}
-count_foreign_valid <- function(physeq_obj, one_study, foreign_sets) {
-  samples_here <- sample_names(physeq_obj)[sample_data(physeq_obj)[[study_column]] == one_study]
-  if (length(samples_here) == 0) return(list(asvs = 0, reads = 0, ids = character(0)))
-  sub <- prune_samples(samples_here, physeq_obj)
-  g <- genus_by_id[taxa_names(sub)]; f <- family_by_id[taxa_names(sub)]
-  is_foreign <- g %in% foreign_sets$genera | f %in% foreign_sets$families
-  foreign_ids <- taxa_names(sub)[is_foreign]
-  m <- get_sample_by_asv_matrix(sub)
-  reads <- if (length(foreign_ids)) sum(m[, foreign_ids, drop = FALSE]) else 0
-  present_ids <- foreign_ids[colSums(m[, foreign_ids, drop = FALSE]) > 0]
-  list(asvs = length(present_ids), reads = reads, ids = present_ids)
-}
-
-sanity_rows <- list(); valid_detail_rows <- list()
-for (one_study in all_study_labels) {
-  foreign_sets <- foreign_valid_for_study(one_study)
-  fv      <- count_foreign_valid(physeq_preremoval, one_study, foreign_sets)  # BEFORE removal
-  fv_post <- count_foreign_valid(physeq_flagged,     one_study, foreign_sets)  # AFTER cleaning
-  # for EACH foreign-VALID ASV, record which of the three methods flagged it
-  by_hop  <- sum(flags_snapshot$likely_hopping[fv$ids], na.rm = TRUE)
-  by_freq <- sum(flags_snapshot$decontam_freq[fv$ids],  na.rm = TRUE)
-  by_prev <- sum(flags_snapshot$crosshost_prev[fv$ids], na.rm = TRUE)
-  by_any  <- sum((flags_snapshot$likely_hopping[fv$ids] | flags_snapshot$decontam_freq[fv$ids] |
-                    flags_snapshot$crosshost_prev[fv$ids]) %in% TRUE)
-  reads_removed_valid <- fv$reads - fv_post$reads
-  verdict <- if (fv$asvs == 0) "NONE" else if (by_any == fv$asvs) "ALL FLAGGED (some method)" else "SOME MISSED BY ALL"
-  cat(sprintf("  %-10s: foreign-VALID %d (reads %d) | hop %d, decon %d, cross %d, ANY %d/%d | removed %d reads, %d remain  [%s]\n",
-              one_study, fv$asvs, fv$reads, by_hop, by_freq, by_prev, by_any, fv$asvs,
-              reads_removed_valid, fv_post$reads, verdict))
-  sanity_rows[[one_study]] <- data.frame(study = one_study,
-                                         foreign_valid_asvs = fv$asvs, foreign_valid_reads = fv$reads,
-                                         by_likely_hopping = by_hop, by_decontam_freq = by_freq, by_crosshost_prev = by_prev, by_any = by_any,
-                                         reads_removed = reads_removed_valid, reads_remaining = fv_post$reads,
-                                         foreign_valid_labels = paste(asv_label_by_id[fv$ids], collapse = ";"),
-                                         stringsAsFactors = FALSE)
-  # per-ASV detail: exactly which method(s) would have caught each marker
-  for (id in fv$ids) {
-    valid_detail_rows[[length(valid_detail_rows) + 1]] <- data.frame(
-      study = one_study, asv = id, label = asv_label_by_id[id], genus = genus_by_id[id],
-      home_host = home_host[id], total_reads = round(asv_total_reads[id]),
-      flag_likely_hopping = flags_snapshot$likely_hopping[id] %in% TRUE,
-      flag_decontam_freq  = flags_snapshot$decontam_freq[id]  %in% TRUE,
-      flag_crosshost_prev = flags_snapshot$crosshost_prev[id] %in% TRUE,
-      stringsAsFactors = FALSE)
-  }
-}
-sanity_check_table <- do.call(rbind, sanity_rows)
-write.csv(sanity_check_table, file.path(path_output, "6_sanity_check.csv"), row.names = FALSE)
-if (length(valid_detail_rows) > 0) {
-  valid_detail <- do.call(rbind, valid_detail_rows)
-  write.csv(valid_detail, file.path(path_output, "6_valid_marker_flag_detail.csv"), row.names = FALSE)
-  cat("Wrote 6_valid_marker_flag_detail.csv (each VALID marker x which method flagged it).\n")
-}
-
-
-# =============================================================================
-# STEP 7  science_summary.txt
-# =============================================================================
-add_blank_summary_line("================================ SCIENCE SUMMARY ================================")
-add_summary_line("generated        : %s", format(Sys.time(), "%Y-%m-%d %H:%M"))
-add_summary_line("input            : %s", basename(path_rds))
-add_summary_line("raw (as loaded)  : %d samples | %d ASVs | %.0f reads",
-                 nsamples(physeq), raw_asv_count, raw_read_count)
-add_summary_line("  (the raw sample count includes the kit blank and water controls,")
-add_summary_line("   which are used then dropped in Step 1.2.)")
-add_blank_summary_line()
-
-add_blank_summary_line("-------- STEP 1: NON-TARGET LINEAGES --------")
-add_summary_line("ASVs : %d -> %d (removed %d, %s)", raw_asv_count, asv_count_after_step1,
-                 raw_asv_count - asv_count_after_step1, percent_of(raw_asv_count - asv_count_after_step1, raw_asv_count))
-add_summary_line("reads: %.0f -> %.0f (removed %s)", raw_read_count, read_count_after_step1,
-                 percent_of(raw_read_count - read_count_after_step1, raw_read_count))
-if (nrow(nontarget_breakdown) > 0) for (i in seq_len(nrow(nontarget_breakdown)))
-  add_summary_line("  %-18s: %5d ASVs | %12.0f reads", nontarget_breakdown$reason[i],
-                   nontarget_breakdown$ASVs[i], nontarget_breakdown$reads[i])
-if (length(removed_nontarget_ids) > 0) {
-  add_blank_summary_line("removed non-target ASVs [label | domain/genus | reason reads=.. prev=.. | sequence]:")
-  nontarget_notes <- setNames(
-    sprintf("%s reads=%.0f prev=%d", removal_reason[removed_nontarget_ids],
-            reads_per_asv[removed_nontarget_ids], prevalence_per_asv[removed_nontarget_ids]),
-    removed_nontarget_ids)
-  write_asv_list_to_summary(removed_nontarget_ids, nontarget_notes)
-}
-add_blank_summary_line()
-
-add_blank_summary_line("-------- STEP 1.2: CONTROL AUDIT + ECOLOGICAL REMOVAL --------")
-add_blank_summary_line("The only extraction blank belongs to the HUMAN batch (different laboratory,")
-add_blank_summary_line("separate kit purchase). It was inspected and reported but NOT used to filter")
-add_blank_summary_line("salmon or mouse data. The salmon PCR no-template control yielded no reads.")
-add_blank_summary_line("Extraction-level reagent contamination is UNCONTROLLED for salmon and mouse.")
-if (exists("eco_ids") && length(eco_ids) > 0) {
-  add_summary_line("Ecological removal (%s): %d ASVs, %.0f reads (%s of post-step1).",
-                   paste(ecological_removal_genera, collapse = ", "),
-                   length(eco_ids), eco_reads, percent_of(eco_reads, read_count_after_step1))
-  add_blank_summary_line("  Basis: all validly described Thermus species are thermophiles (growth")
-  add_blank_summary_line("  minima ~35-45 C), so the genus cannot colonize a cold-water gut.")
-} else {
-  add_summary_line("Ecological removal: no ASVs matched %s.",
-                   paste(ecological_removal_genera, collapse = ", "))
-}
-
-add_blank_summary_line("-------- STEP 2: CROSS-HOST FLAGS (computed before staged removal) --------")
-add_summary_line("ASVs present in >=%d hosts (cross-host) : %d", min_hosts_for_crosshost, sum(is_crosshost))
-add_summary_line("ASVs flagged LIKELY HOPPING (score>=%.2f): %d", hop_score_flag_threshold, sum(is_likely_hopping))
-add_summary_line("ASVs flagged by decontam FREQUENCY       : %d", sum(is_decontam_freq))
-add_summary_line("ASVs flagged by cross-host PREVALENCE     : %d", sum(is_crosshost_prev))
-flagged_any <- is_crosshost | is_likely_hopping | is_decontam_freq | is_crosshost_prev
-add_summary_line("ASVs with ANY flag                        : %d", sum(flagged_any))
-add_blank_summary_line()
-add_blank_summary_line("WHAT WOULD BE REMOVED (ASVs | %ASVs | reads whole-ASV | %reads | reads foreign-only):")
-for (m in rownames(removal_quant)) {
-  r <- removal_quant[m, ]
-  add_summary_line("  %-14s: %5d ASVs | %5.2f%% | %12.0f reads | %5.2f%% | foreign %12.0f",
-                   m, r$asvs, r$asv_pct, r$reads_wholeASV, r$reads_pct, r$reads_foreignOnly)
-}
-add_blank_summary_line()
-add_blank_summary_line("STAGED REMOVAL (sequential; each stage at its proper scope):")
-if (exists("hopping_rate") && !is.na(hopping_rate)) {
-  add_summary_line("  measured hopping rate r_hat = %.3f%% (95%% CI %.3f-%.3f%%) from %d tracers; Stage C gate t = %.3f%%",
-                   100 * hopping_rate, 100 * hopping_rate_ci[1], 100 * hopping_rate_ci[2],
-                   length(tracer_ids), 100 * hopping_rate_used)
-}
-if (exists("removal_summary") && nrow(removal_summary) > 0) {
-  for (i in seq_len(nrow(removal_summary))) {
-    r <- removal_summary[i, ]
-    add_summary_line("  Stage %-14s (%-12s): %12.0f reads (%.2f%% of post-step1) | %d ASVs touched",
-                     r$stage, r$scope, r$reads_removed, r$pct_of_step1, r$asvs_touched)
-  }
-  total_removed <- read_count_after_step1 - sum(counts_cleaned)
-  add_summary_line("  TOTAL removed across stages : %.0f reads (%s of post-step1)",
-                   total_removed, percent_of(total_removed, read_count_after_step1))
-} else {
-  add_summary_line("  (no staged removal performed)")
-}
-add_blank_summary_line()
-add_blank_summary_line("Top likely-hopping ASVs [label | genus | home | hop_score | hosts | foreign relab]:")
-top_hop <- head(order(hop_score, decreasing = TRUE), 25)
-for (j in top_hop) {
-  if (hop_score[j] <= 0) next
-  add_summary_line("  %-9s | %-22s | %-6s | score=%.2f | hosts=%d | f.relab=%.4f%% f.prev=%.2f decon=%s",
-                   asv_label_by_id[colnames(counts)[j]], or_else(genus_by_id[colnames(counts)[j]], "unclassified"),
-                   home_host[j], hop_score[j], n_hosts_present[j], 100 * foreign_relab_mean[j], foreign_prev_frac[j],
-                   ifelse(is_decontam_freq[colnames(counts)[j]], "Y", "n"))
-}
-add_blank_summary_line()
-
-add_blank_summary_line("-------- STEP 3: DECONTAM (frequency, joint) --------")
-add_summary_line("status: %s", decontam_status)
-if (!is.null(decontam_results)) {
-  contaminant_rows <- decontam_results[decontam_results$is_contaminant %in% TRUE, , drop = FALSE]
-  if (nrow(contaminant_rows) > 0) {
-    add_blank_summary_line("contaminant ASVs [label | domain/genus | p=.. hosts=.. | sequence]:")
-    contaminant_notes <- setNames(
-      sprintf("p=%.3f hosts=%d", contaminant_rows$p_frequency, contaminant_rows$n_hosts_present),
-      contaminant_rows$asv)
-    write_asv_list_to_summary(contaminant_rows$asv, contaminant_notes)
-  }
-}
-add_blank_summary_line()
-
-add_blank_summary_line("-------- STEP 5: RARE-TAXA FILTER (per study) --------")
-for (one_study in all_study_labels) {
-  before <- ntaxa(physeq_by_study[[one_study]]); after <- ntaxa(filtered_physeq_by_study[[one_study]])
-  reads_b <- sum(get_sample_by_asv_matrix(physeq_by_study[[one_study]]))
-  reads_a <- sum(get_sample_by_asv_matrix(filtered_physeq_by_study[[one_study]]))
-  add_summary_line("%-10s: ASVs %d -> %d (removed %s) | reads %.0f -> %.0f (removed %s)",
-                   one_study, before, after, percent_of(before - after, before),
-                   reads_b, reads_a, percent_of(reads_b - reads_a, reads_b))
-}
-add_blank_summary_line()
-
-add_blank_summary_line("-------- STEP 6: VALID-TAXA CHECK (evaluated on PRE-removal object) --------")
-add_blank_summary_line("VALID salmon markers: Photobacterium, Aliivibrio | VALID mammal marker: Dubosiella")
-add_blank_summary_line("Shows each foreign-host marker existed, which method flagged it, and that it was removed.")
-for (one_study in all_study_labels) {
-  row <- sanity_rows[[one_study]]
-  verdict <- if (row$foreign_valid_asvs == 0) "NONE" else
-    if (row$by_any == row$foreign_valid_asvs) "ALL FLAGGED" else "SOME MISSED BY ALL"
-  add_summary_line("%-10s: foreign-VALID %d (reads %d) | hop %d, decon %d, cross %d, ANY %d/%d | removed %d reads, %d remain  [%s]",
-                   one_study, row$foreign_valid_asvs, row$foreign_valid_reads, row$by_likely_hopping,
-                   row$by_decontam_freq, row$by_crosshost_prev, row$by_any, row$foreign_valid_asvs,
-                   row$reads_removed, row$reads_remaining, verdict)
-  if (nchar(row$foreign_valid_labels) > 0) add_summary_line("  foreign-VALID ASVs: %s", row$foreign_valid_labels)
-}
-add_blank_summary_line()
-#<.>#..
-# =============================================================================
-# END-OF-PIPELINE CONTAMINANT SURVIVAL CHECK
-# -----------------------------------------------------------------------------
-# Thermus should read ~100% removed (ecological removal, Step 1.2). 
-# =============================================================================
-cat("\n========== End-of-pipeline genus survival audit ==========\n")
-contaminant_genera <- c("Thermus", "Acinetobacter", "Deinococcus",
-                        "Staphylococcus", "Tetragenococcus")
-
-# RAW per-genus totals (from the untouched input object, before any removal)
-raw_counts_all <- get_sample_by_asv_matrix(physeq)              # raw samples x ASVs
-raw_genus_vec  <- genus_by_id[colnames(raw_counts_all)]
-raw_genus_reads <- sapply(contaminant_genera, function(g)
-  sum(raw_counts_all[, which(raw_genus_vec == g), drop = FALSE]))
-
-# FINAL per-genus totals, summed across the filtered per-study objects
-final_genus_reads <- setNames(numeric(length(contaminant_genera)), contaminant_genera)
-final_genus_asvs  <- setNames(integer(length(contaminant_genera)), contaminant_genera)
-for (one_study in all_study_labels) {
-  obj <- filtered_physeq_by_study[[one_study]]
-  if (ntaxa(obj) == 0) next
-  m  <- get_sample_by_asv_matrix(obj)                          # study samples x surviving ASVs
-  gv <- genus_by_id[colnames(m)]
-  for (g in contaminant_genera) {
-    idx <- which(gv == g)
-    if (length(idx)) {
-      final_genus_reads[g] <- final_genus_reads[g] + sum(m[, idx, drop = FALSE])
-      final_genus_asvs[g]  <- final_genus_asvs[g]  + length(idx)
-    }
-  }
-}
-
-contaminant_survival <- data.frame(
-  genus            = contaminant_genera,
-  raw_reads        = round(raw_genus_reads),
-  final_reads      = round(final_genus_reads[contaminant_genera]),
-  reads_removed    = round(raw_genus_reads - final_genus_reads[contaminant_genera]),
-  pct_removed      = round(100 * (raw_genus_reads - final_genus_reads[contaminant_genera]) /
-                             pmax(raw_genus_reads, 1), 2),
-  pct_remaining    = round(100 * final_genus_reads[contaminant_genera] / pmax(raw_genus_reads, 1), 2),
-  final_asvs_kept  = final_genus_asvs[contaminant_genera],
-  stringsAsFactors = FALSE)
-print(contaminant_survival, row.names = FALSE)
-write.csv(contaminant_survival, file.path(path_output, "6c_contaminant_survival_final.csv"), row.names = FALSE)
-cat("Wrote contaminant_survival_final.csv\n")
-
-# per-study breakdown of any surviving Thermus (so residual survival is localizable)
-thermus_by_study_rows <- list()
-for (one_study in all_study_labels) {
-  obj <- filtered_physeq_by_study[[one_study]]
-  if (ntaxa(obj) == 0) next
-  m  <- get_sample_by_asv_matrix(obj); gv <- genus_by_id[colnames(m)]
-  idx <- which(gv == "Thermus")
-  thermus_by_study_rows[[one_study]] <- data.frame(
-    study = one_study,
-    thermus_asvs_surviving = length(idx),
-    thermus_reads_surviving = if (length(idx)) round(sum(m[, idx, drop = FALSE])) else 0,
-    pct_of_study_reads = if (length(idx)) round(100 * sum(m[, idx, drop = FALSE]) / sum(m), 4) else 0,
-    stringsAsFactors = FALSE)
-}
-if (length(thermus_by_study_rows)) {
-  thermus_by_study <- do.call(rbind, thermus_by_study_rows)
-  cat("\nSurviving Thermus by study (after all filtering):\n")
-  print(thermus_by_study, row.names = FALSE)
-}
-
-# add to the science summary
-add_blank_summary_line("-------- END-OF-PIPELINE CONTAMINANT SURVIVAL (after ALL filtering) --------")
-for (i in seq_len(nrow(contaminant_survival))) with(contaminant_survival[i, ],
-                                                    add_summary_line("%-14s: raw %d reads -> final %d reads (%.2f%% removed, %.2f%% remain; %d ASVs kept)",
-                                                                     genus, raw_reads, final_reads, pct_removed, pct_remaining, final_asvs_kept))
-add_blank_summary_line()
-#<.>#..
-# =============================================================================
-# END-OF-PIPELINE SAMPLE DIAGNOSTICS
-# -----------------------------------------------------------------------------
-# On the FINAL per-study filtered objects, produce three diagnostics per study:
-#   (1) per-sample read-depth bar plot   -- spot low-depth samples / depth spread
-#   (2) read-depth histogram             -- overall depth distribution per study
-#   (3) read depth vs alpha diversity    -- Shannon and observed-ASV richness vs
-#                                           depth, to see whether diversity is
-#                                           still depth-driven after filtering
-# Alpha diversity is computed here (it is not needed earlier). Shannon is fairly
-# depth-robust; observed richness is depth-sensitive, so a strong richness-vs-depth
-# trend is expected and worth seeing. A per-study CSV of depth + diversity is also
-# written so the numbers behind the plots are inspectable.
-# =============================================================================
-cat("\n========== End-of-pipeline sample diagnostics (depth + alpha diversity) ==========\n")
-if (requireNamespace("ggplot2", quietly = TRUE)) {
-  suppressMessages(library(ggplot2))
-  
-  # collect per-sample depth + diversity across all studies into one long table
-  diagnostics_rows <- list()
-  for (one_study in all_study_labels) {
-    obj <- filtered_physeq_by_study[[one_study]]
-    if (ntaxa(obj) == 0 || nsamples(obj) == 0) {
-      cat(sprintf("  %s: empty after filtering; diagnostics skipped.\n", one_study))
-      next
-    }
-    
-    study_counts <- get_sample_by_asv_matrix(obj)          # samples x ASVs (final)
-    sample_depth <- rowSums(study_counts)                  # reads per sample
-    
-    # observed richness: number of ASVs with >0 reads in each sample
-    observed_richness <- rowSums(study_counts > 0)
-    
-    # Shannon index (natural log), computed directly so we do not depend on the
-    # exact behaviour of phyloseq::estimate_richness across versions.
-    shannon_index <- apply(study_counts, 1, function(sample_row) {
-      total <- sum(sample_row)
-      if (total <= 0) return(NA_real_)
-      proportions <- sample_row[sample_row > 0] / total
-      -sum(proportions * log(proportions))
-    })
-    
-    diagnostics_rows[[one_study]] <- data.frame(
-      study             = one_study,
-      sample            = rownames(study_counts),
-      read_depth        = sample_depth,
-      observed_richness = observed_richness,
-      shannon           = shannon_index,
-      stringsAsFactors  = FALSE
-    )
-  }
-  
-  if (length(diagnostics_rows) > 0) {
-    sample_diagnostics <- do.call(rbind, diagnostics_rows)
-    rownames(sample_diagnostics) <- NULL
-    write.csv(sample_diagnostics,
-              file.path(path_output, "6b_final_sample_diagnostics.csv"), row.names = FALSE)
-    cat("  Wrote final_sample_diagnostics.csv (per-sample depth, observed richness, Shannon).\n")
-    
-    # FLAG samples with low final read depth (unreliable composition).
-    low_depth_samples <- sample_diagnostics$sample[sample_diagnostics$read_depth < concern_min_depth]
-    if (length(low_depth_samples) > 0) {
-      flag_samples_of_concern(
-        samples = low_depth_samples,
-        section = "End (final depth)",
-        reason  = sprintf("final read depth < %d", concern_min_depth),
-        values  = sample_diagnostics$read_depth[sample_diagnostics$read_depth < concern_min_depth])
-      cat(sprintf("  FLAGGED %d sample(s) with final read depth < %d.\n",
-                  length(low_depth_samples), concern_min_depth))
-    }
-    
-    # a consistent per-study fill colour where the labels are known
-    host_fill <- c(Salmon = "#2e7d32", Mouse = "#c62828", Human = "#1565c0")
-    
-    # (1) per-sample read-depth BAR PLOT, one facet per study, samples ordered by depth
-    depth_bar_df <- sample_diagnostics
-    depth_bar_df$sample <- factor(depth_bar_df$sample,
-                                  levels = depth_bar_df$sample[order(-depth_bar_df$read_depth)])
-    p_depth_bar <- ggplot(depth_bar_df, aes(sample, read_depth, fill = study)) +
-      geom_col() +
-      facet_wrap(~ study, scales = "free_x") +
-      scale_fill_manual(values = host_fill, guide = "none") +
-      labs(title = "Final read depth per sample (after all filtering)",
-           x = "Sample (ordered by depth within study)", y = "Read depth") +
-      theme_bw(base_size = 11) +
-      theme(axis.text.x = element_blank(), axis.ticks.x = element_blank(),
-            panel.grid.major.x = element_blank())
-    ggsave(file.path(path_output, "6b_final_read_depth_per_sample.png"),
-           p_depth_bar, width = 12, height = 4.5, dpi = 150)
-    
-    # (2) read-depth HISTOGRAM, one facet per study
-    p_depth_hist <- ggplot(sample_diagnostics, aes(read_depth, fill = study)) +
-      geom_histogram(bins = 30, color = "grey20", linewidth = 0.2) +
-      facet_wrap(~ study, scales = "free") +
-      scale_fill_manual(values = host_fill, guide = "none") +
-      labs(title = "Final read-depth distribution per study",
-           x = "Read depth", y = "Number of samples") +
-      theme_bw(base_size = 11)
-    ggsave(file.path(path_output, "6b_final_read_depth_histogram.png"),
-           p_depth_hist, width = 12, height = 4.5, dpi = 150)
-    
-    # (3) read depth vs ALPHA DIVERSITY: Shannon and observed richness, per study.
-    # Reshape to long so both diversity metrics share one faceted figure.
-    depth_alpha_long <- rbind(
-      data.frame(sample_diagnostics[, c("study", "sample", "read_depth")],
-                 metric = "Shannon",           value = sample_diagnostics$shannon),
-      data.frame(sample_diagnostics[, c("study", "sample", "read_depth")],
-                 metric = "Observed richness", value = sample_diagnostics$observed_richness)
-    )
-    p_depth_alpha <- ggplot(depth_alpha_long, aes(read_depth, value, color = study)) +
-      geom_point(size = 1.8, alpha = 0.85) +
-      facet_grid(metric ~ study, scales = "free") +
-      scale_color_manual(values = host_fill, guide = "none") +
-      scale_x_log10() +
-      labs(title = "Read depth vs alpha diversity (final, per study)",
-           subtitle = "Shannon is fairly depth-robust; observed richness is expected to rise with depth",
-           x = "Read depth (log10)", y = "Alpha diversity") +
-      theme_bw(base_size = 11)
-    ggsave(file.path(path_output, "6b_final_depth_vs_alpha_diversity.png"),
-           p_depth_alpha, width = 12, height = 7, dpi = 150)
-    
-    # ----- per-sample TAXONOMIC COMPOSITION stacked bar (relative abundance) -----
-    # One bar per sample = its final community composition, stacked by genus. To keep
-    # the legend readable we show the top N genera across the whole dataset (by total
-    # reads) and collapse everything else into "Other". Bars are relative abundance
-    # (each sums to 100%), faceted by study. Uses the FINAL filtered per-study objects.
-    top_n_genera <- 12
-    composition_rows <- list()
-    for (one_study in all_study_labels) {
-      obj <- filtered_physeq_by_study[[one_study]]
-      if (ntaxa(obj) == 0 || nsamples(obj) == 0) next
-      cm <- get_sample_by_asv_matrix(obj)                    # samples x ASVs
-      asv_genus <- genus_by_id[colnames(cm)]                 # genus per surviving ASV
-      asv_genus[is.na(asv_genus) | asv_genus == ""] <- "unclassified"
-      # collapse ASV counts to genus level (samples x genera)
-      genus_counts <- t(rowsum(t(cm), group = asv_genus))    # sum ASV columns within each genus
-      # convert to per-sample relative abundance
-      genus_relab <- genus_counts / pmax(rowSums(genus_counts), 1)
-      for (samp in rownames(genus_relab)) {
-        composition_rows[[length(composition_rows) + 1]] <- data.frame(
-          study  = one_study,
-          sample = samp,
-          genus  = colnames(genus_relab),
-          relab  = as.numeric(genus_relab[samp, ]),
-          stringsAsFactors = FALSE
-        )
-      }
-    }
-    
-    if (length(composition_rows) > 0) {
-      composition_df <- do.call(rbind, composition_rows)
-      
-      # pick the top genera across the whole dataset; label the rest "Other"
-      genus_totals <- tapply(composition_df$relab, composition_df$genus, sum)
-      top_genera   <- names(sort(genus_totals, decreasing = TRUE))[seq_len(min(top_n_genera, length(genus_totals)))]
-      composition_df$genus_display <- ifelse(composition_df$genus %in% top_genera,
-                                             composition_df$genus, "Other")
-      # re-sum after collapsing to "Other" so each sample's segments stay tidy
-      composition_df <- aggregate(relab ~ study + sample + genus_display,
-                                  data = composition_df, FUN = sum)
-      # order the genus factor with "Other" last for a clean legend/stack
-      genus_levels <- c(top_genera[top_genera %in% composition_df$genus_display], "Other")
-      composition_df$genus_display <- factor(composition_df$genus_display, levels = genus_levels)
-      
-      write.csv(composition_df,
-                file.path(path_output, "6b_final_composition_by_sample.csv"), row.names = FALSE)
-      
-      p_comp <- ggplot(composition_df, aes(sample, relab, fill = genus_display)) +
-        geom_col(width = 1) +
-        facet_wrap(~ study, scales = "free_x") +
-        scale_y_continuous(labels = function(x) paste0(round(100 * x), "%"), expand = c(0, 0)) +
-        labs(title = "Final community composition per sample (top genera; rest = Other)",
-             x = "Sample", y = "Relative abundance", fill = "Genus") +
-        theme_bw(base_size = 10) +
-        theme(axis.text.x = element_blank(), axis.ticks.x = element_blank(),
-              panel.grid = element_blank())
-      ggsave(file.path(path_output, "6b_final_composition_by_sample.png"),
-             p_comp, width = 13, height = 5.5, dpi = 150)
-      cat("  Wrote final_composition_by_sample.png (per-sample stacked taxonomic composition).\n")
-    }
-    
-    cat("  Wrote final_read_depth_per_sample.png, final_read_depth_histogram.png,",
-        "final_depth_vs_alpha_diversity.png\n")
-  } else {
-    cat("  No non-empty studies; sample diagnostics skipped.\n")
-  }
-} else {
-  cat("  ggplot2 not available; end-of-pipeline sample diagnostics skipped.\n")
-}
-
-#<.>#..
-# =============================================================================
 # STEP 6a  DOWNSTREAM-READINESS SANITY CHECKS  (diagnostic only -- changes nothing)
 # -----------------------------------------------------------------------------
-# A standalone battery of checks to confirm each dataset (host) is rich enough for
-# downstream analysis. It does NOT modify or save any pipeline object. For each
-# host it:
-#   1. reports the ASV / sample / depth situation and flags thin datasets;
-#   2. draws a sample-depth histogram;
-#   3. applies a LENIENT sanity-check filter (>= sanity_min_relab in >= 1 sample AND
-#      present in >= sanity_min_prev samples) -- FOR THE CHECK ONLY, not saved --
-#      and reports per-sample reads, a stacked composition bar, and #ASVs remaining;
-#   4. draws a collector's / rarefaction curve with a red line at the minimum depth;
-#   5. computes Jaccard comparing BEFORE (post-organelle: organelles removed but
-#      kit blank / water / contaminants still present) vs AFTER (the sanity-filtered
-#      object), on one ordination per host, dropping samples < sanity_depth_floor
-#      then rarefying survivors to their minimum depth;
-#   6. does the same before/after comparison with CLR/Aitchison distance (no rarefy).
+# Checks that filtering preserved community structure (SI Text S6; Figure S6).
+# It does NOT modify or save any pipeline object. For each host it:
+#   1. reports the ASV / sample / depth situation;
+#   2. applies a LENIENT sanity-check filter (>= sanity_min_relab in >= 1 sample AND
+#      present in >= sanity_min_prev samples) -- FOR THE CHECK ONLY, not saved;
+#   3. plots a Bray-Curtis PCoA of BEFORE (post-organelle) vs AFTER (sanity-filtered)
+#      samples (Figure S6);
+#   4. runs Procrustes/PROTEST tests (Bray-Curtis, Aitchison, Jaccard) comparing the
+#      raw input with the cleaned per-host objects saved in Step 5.
 # "before" = POST-ORGANELLE counts restricted to this host's samples. Using post-
 #   organelle (rather than raw) isolates the effect of the QC steps (kit-blank
 #   screen, staged removal, rare filter) instead of being dominated by the much
@@ -2830,10 +1297,6 @@ sanity_min_relab      <- 0.0005   # >= 0.05% relative abundance in >= 1 sample
 sanity_min_prev       <- 2        # present in >= 2 samples
 sanity_min_asvs_ok    <- 30       # fewer surviving ASVs than this -> flag as thin
 
-# Rarefaction rule for the Step 6a Jaccard ordinations: drop any sample below this
-# read-depth floor, then rarefy the survivors to the MINIMUM depth among them
-# (per host). This avoids letting one shallow sample dictate a tiny rarefaction depth.
-sanity_depth_floor    <- 20000    # samples below this are excluded before rarefying
 
 have_vegan   <- requireNamespace("vegan", quietly = TRUE)
 have_ggplot  <- requireNamespace("ggplot2", quietly = TRUE)
@@ -2909,84 +1372,11 @@ for (one_study in all_study_labels) {
   
   stub <- gsub("[^A-Za-z0-9]+", "_", one_study)
   
-  if (have_ggplot) {
-    # ---- (2) sample-depth histogram (final QC object) ----
-    hist_df <- data.frame(sample = names(final_depth), depth = final_depth)
-    p_hist <- ggplot(hist_df, aes(depth)) +
-      geom_histogram(bins = 25, fill = "#4575b4", color = "grey20", linewidth = 0.2) +
-      geom_vline(xintercept = min_depth, color = "red", linetype = 2) +
-      labs(title = sprintf("%s: sample read-depth distribution (final QC)", one_study),
-           subtitle = sprintf("red line = minimum sample depth (%d)", round(min_depth)),
-           x = "Read depth", y = "Number of samples") +
-      theme_bw(base_size = 11)
-    ggsave(file.path(path_output, sprintf("6a_%s_depth_histogram.png", stub)),
-           p_hist, width = 6, height = 4, dpi = 150)
-    
-    # ---- (3b) stacked composition bar after the sanity filter (top genera) ----
-    if (n_asv_sanity >= 1) {
-      g_of <- genus_by_id[colnames(sanity_cm)]
-      g_of[is.na(g_of) | g_of == ""] <- "unclassified"
-      genus_cm    <- t(rowsum(t(sanity_cm), group = g_of))       # samples x genera
-      genus_relab <- genus_cm / pmax(rowSums(genus_cm), 1)
-      g_tot       <- colSums(genus_relab)
-      top_g       <- names(sort(g_tot, decreasing = TRUE))[seq_len(min(12, length(g_tot)))]
-      comp_rows   <- list()
-      for (samp in rownames(genus_relab)) comp_rows[[samp]] <- data.frame(
-        sample = samp,
-        genus  = ifelse(colnames(genus_relab) %in% top_g, colnames(genus_relab), "Other"),
-        relab  = as.numeric(genus_relab[samp, ]), stringsAsFactors = FALSE)
-      comp_df <- do.call(rbind, comp_rows)
-      comp_df <- aggregate(relab ~ sample + genus, data = comp_df, FUN = sum)
-      comp_df$genus <- factor(comp_df$genus, levels = c(top_g, "Other"))
-      p_comp <- ggplot(comp_df, aes(sample, relab, fill = genus)) +
-        geom_col(width = 1) +
-        scale_y_continuous(labels = function(x) paste0(round(100 * x), "%"), expand = c(0, 0)) +
-        labs(title = sprintf("%s: composition after lenient sanity filter", one_study),
-             x = "Sample", y = "Relative abundance", fill = "Genus") +
-        theme_bw(base_size = 10) +
-        theme(axis.text.x = element_blank(), axis.ticks.x = element_blank(),
-              panel.grid = element_blank())
-      ggsave(file.path(path_output, sprintf("6a_%s_sanity_composition.png", stub)),
-             p_comp, width = 9, height = 4.5, dpi = 150)
-    }
-  }
   
-  # ---- (4) collector's / rarefaction curve with red min-depth line ----
-  if (have_vegan && have_ggplot) {
-    # per-sample rarefaction curves via vegan::rarecurve, replotted in ggplot so
-    # we can add the min-depth line. Use a coarse step for speed.
-    cm_round <- round(final_cm)
-    step_sz  <- max(500, floor(max(final_depth) / 40))
-    # vegan::rarecurve gained tidy=TRUE in 2.6-0. Try it; if unavailable, build the
-    # long data.frame ourselves from the (invisible) list rarecurve returns.
-    rc <- tryCatch(
-      vegan::rarecurve(cm_round, step = step_sz, tidy = TRUE),
-      error = function(e) {
-        raw_list <- vegan::rarecurve(cm_round, step = step_sz, label = FALSE)
-        do.call(rbind, lapply(seq_along(raw_list), function(i) {
-          y <- raw_list[[i]]                       # named vector: Species at each depth
-          data.frame(Site = rownames(cm_round)[i],
-                     Sample = as.numeric(attr(y, "Subsample")),
-                     Species = as.numeric(y), stringsAsFactors = FALSE)
-        }))
-      })
-    # rarecurve tidy columns: Site, Sample (=depth), Species (=ASVs)
-    p_rc <- ggplot(rc, aes(Sample, Species, group = Site)) +
-      geom_line(alpha = 0.5, color = "#2166ac") +
-      geom_vline(xintercept = min_depth, color = "red", linetype = 2) +
-      labs(title = sprintf("%s: rarefaction (collector's) curves", one_study),
-           subtitle = sprintf("red line = minimum sample depth (%d); curves plateauing = adequate depth", round(min_depth)),
-           x = "Sequencing depth (reads)", y = "Observed ASVs") +
-      theme_bw(base_size = 11)
-    ggsave(file.path(path_output, sprintf("6a_%s_rarefaction_curve.png", stub)),
-           p_rc, width = 7, height = 4.5, dpi = 150)
-  }
   
-  # ---- (5)+(6) before/after ordinations: raw vs sanity-filtered ----
-  # BEFORE = raw input restricted to this host's samples (organelles + controls in).
-  # AFTER  = the lenient-sanity-filtered final object.
-  # Jaccard is rarefied to the minimum sample depth (presence/absence, depth-sensitive);
-  # Aitchison uses CLR on the full (unrarefied) data.
+  # ---- before/after Bray-Curtis ordination (SI Figure S6) and Procrustes tests
+  # (SI Text S6: Bray-Curtis, Aitchison and Jaccard) ----
+  # AFTER = the lenient-sanity-filtered final object.
   if (have_vegan && have_ggplot && n_asv_sanity >= 2) {
     # BEFORE = post-organelle counts for this host's samples (organelles removed,
     # but kit blank / water / contaminants still present). This isolates the effect
@@ -2997,34 +1387,6 @@ for (one_study in all_study_labels) {
                                      rownames(counts_after_organelle))
     raw_cm_here <- counts_after_organelle[before_samples_here, , drop = FALSE]
     raw_cm_here <- raw_cm_here[, colSums(raw_cm_here) > 0, drop = FALSE]
-    
-    # --- Jaccard: drop samples below the depth floor, then rarefy survivors to
-    # the MINIMUM depth among the retained samples (per host). Rule applied to the
-    # combined before+filtered sample pool so both sides use the same rarefaction depth.
-    rarefy_to_common <- function(cm, depth) {
-      keep <- rowSums(cm) >= depth
-      if (sum(keep) < 2) return(cm[keep, , drop = FALSE])
-      r <- vegan::rrarefy(round(cm[keep, , drop = FALSE]), sample = depth)
-      r[, colSums(r) > 0, drop = FALSE]
-    }
-    # samples surviving the floor, across both before and filtered sets
-    surviving_depths <- c(rowSums(raw_cm_here)[rowSums(raw_cm_here) >= sanity_depth_floor],
-                          rowSums(sanity_cm)[rowSums(sanity_cm) >= sanity_depth_floor])
-    n_dropped_floor  <- sum(rowSums(raw_cm_here) < sanity_depth_floor) +
-      sum(rowSums(sanity_cm) < sanity_depth_floor)
-    if (length(surviving_depths) >= 2) {
-      rare_depth <- min(surviving_depths)      # minimum depth among survivors of the floor
-      cat(sprintf("  %s Jaccard rarefaction: dropped %d sample(s) < %d reads, rarefying survivors to %d.\n",
-                  one_study, n_dropped_floor, sanity_depth_floor, round(rare_depth)))
-      raw_rare    <- rarefy_to_common(raw_cm_here, rare_depth)
-      sanity_rare <- rarefy_to_common(sanity_cm,   rare_depth)
-    } else {
-      rare_depth <- NA
-      raw_rare <- raw_cm_here[integer(0), , drop = FALSE]
-      sanity_rare <- sanity_cm[integer(0), , drop = FALSE]
-      cat(sprintf("  %s Jaccard skipped: <2 samples remain above the %d-read floor.\n",
-                  one_study, sanity_depth_floor))
-    }
     
     ordinate_pair <- function(before_cm, after_cm, metric) {
       # union of ASV columns, zero-filled, so both sets live in the same space
@@ -3049,9 +1411,7 @@ for (one_study in all_study_labels) {
         Axis1  = pc[, 1], Axis2 = pc[, 2], metric = metric, stringsAsFactors = FALSE)
     }
     
-    jac_df <- if (nrow(raw_rare) >= 2 && nrow(sanity_rare) >= 2)
-      ordinate_pair(raw_rare, sanity_rare, "Jaccard") else NULL
-    ait_df <- ordinate_pair(raw_cm_here, sanity_cm, "Aitchison")
+    # Figure S6: Bray-Curtis PCoA of salmon samples before vs after filtering
     bray_df <- ordinate_pair(raw_cm_here, sanity_cm, "Bray-Curtis")
     
     
@@ -3067,15 +1427,6 @@ for (one_study in all_study_labels) {
         theme_bw(base_size = 11)
       ggsave(file.path(path_output, file), p, width = 7, height = 5, dpi = 150)
     }
-    plot_before_after(jac_df, "Jaccard",
-                      sprintf("6a_%s_jaccard_before_after.png", stub),
-                      if (!is.na(rare_depth))
-                        sprintf("presence/absence; samples <%d reads dropped, rarefied to %d",
-                                sanity_depth_floor, round(rare_depth))
-                      else "presence/absence")
-    plot_before_after(ait_df, "Aitchison",
-                      sprintf("6a_%s_aitchison_before_after.png", stub),
-                      "CLR-transformed (full data, unrarefied)")
     plot_before_after(bray_df, "Bray-Curtis",
                       sprintf("6a_%s_bray_before_after.png", stub),
                       "abundance-weighted (full data, unrarefied)")
@@ -3154,152 +1505,12 @@ for (one_study in all_study_labels) {
         }
       }
     }
-    cat(sprintf("  Wrote depth histogram, sanity composition, rarefaction curve, before/after Jaccard + Aitchison, and Procrustes test for %s.\n",
+    cat(sprintf("  Wrote Bray-Curtis before/after ordination (Figure S6) and Procrustes tests for %s.\n",
                 one_study))
   } else {
     cat(sprintf("  (Ordinations skipped for %s: need vegan+ggplot2 and >=2 surviving ASVs.)\n", one_study))
   }
   
-  # ---- (7) per-sample READS-FILTERED-AT-EACH-STEP stacked bar ----
-  # Reconstruct each sample's read total at every stage, then plot how many reads
-  # each sample LOST at each step (organelle -> kit-blank/ecological removal -> staged removal ->
-  # rare filter) as stacked segments, plus the reads that REMAIN. Uses the per-
-  # sample depth snapshots captured through the pipeline. Samples are matched by
-  # name; a sample missing from a later stage contributes 0 there.
-  # ---- (7) per-sample READS-FILTERED-AT-EACH-STEP stacked bar ----
-  if (have_ggplot) {
-    host_samples <- rownames(final_cm)
-    # depth at each stage (0 if the sample is absent at that stage)
-    depth_at <- function(vec) setNames(vec[host_samples], host_samples)
-    d_raw   <- depth_at(depth_per_sample_raw)
-    d_org   <- depth_at(depth_per_sample_after_step1)      # after organelle removal
-    d_kb    <- depth_at(depth_per_sample_after_step1_2)    # after ecological removal
-    d_stg   <- depth_at(rowSums(counts_cleaned))           # after staged removal
-    d_final <- depth_at(final_depth)                       # after rare filter (final)
-    d_raw[is.na(d_raw)] <- 0; d_org[is.na(d_org)] <- 0; d_kb[is.na(d_kb)] <- 0
-    d_stg[is.na(d_stg)] <- 0; d_final[is.na(d_final)] <- 0
-    
-    # reads lost at each step = difference between consecutive stages (clamp >=0)
-    step_loss <- data.frame(
-      sample          = host_samples,
-      organelle       = pmax(d_raw - d_org, 0),
-      ecological      = pmax(d_org - d_kb, 0),
-      staged_removal  = pmax(d_kb  - d_stg, 0),
-      rare_filter     = pmax(d_stg - d_final, 0),
-      remaining       = d_final,
-      stringsAsFactors = FALSE)
-    write.csv(step_loss, file.path(path_output, sprintf("6a_%s_reads_per_step.csv", stub)), row.names = FALSE)
-    
-    # long form for stacked bars, ordered by raw depth
-    loss_long <- reshape(step_loss, direction = "long",
-                         varying = list(c("organelle","ecological","staged_removal","rare_filter","remaining")),
-                         v.names = "reads", timevar = "step",
-                         times = c("organelle","ecological","staged_removal","rare_filter","remaining"),
-                         idvar = "sample")
-    loss_long$step <- factor(loss_long$step,
-                             levels = c("organelle","ecological","staged_removal","rare_filter","remaining"))
-    loss_long$sample <- factor(loss_long$sample, levels = host_samples[order(-d_raw)])
-    
-    step_cols <- c(organelle = "#8c6bb1", ecological = "#d95f02", staged_removal = "#e7298a",
-                   rare_filter = "#66a61e", remaining = "#4575b4")
-    # (a) absolute reads
-    p_steps_abs <- ggplot(loss_long, aes(sample, reads, fill = step)) +
-      geom_col(width = 1) +
-      scale_fill_manual(values = step_cols, name = "Fate of reads") +
-      labs(title = sprintf("%s: reads filtered at each step + remaining (per sample)", one_study),
-           x = "Sample (ordered by raw depth)", y = "Reads") +
-      theme_bw(base_size = 10) +
-      theme(axis.text.x = element_blank(), axis.ticks.x = element_blank(),
-            panel.grid.major.x = element_blank())
-    ggsave(file.path(path_output, sprintf("6a_%s_reads_per_step_abs.png", stub)),
-           p_steps_abs, width = 11, height = 4.5, dpi = 150)
-    
-    # (b) proportional (each sample scaled to its raw total = 100%)
-    p_steps_prop <- ggplot(loss_long, aes(sample, reads, fill = step)) +
-      geom_col(width = 1, position = "fill") +
-      scale_fill_manual(values = step_cols, name = "Fate of reads") +
-      scale_y_continuous(labels = function(x) paste0(round(100 * x), "%"), expand = c(0, 0)) +
-      labs(title = sprintf("%s: read fate at each step (proportional, per sample)", one_study),
-           x = "Sample (ordered by raw depth)", y = "Fraction of reads entering this script") +
-      theme_bw(base_size = 10) +
-      theme(axis.text.x = element_blank(), axis.ticks.x = element_blank(),
-            panel.grid.major.x = element_blank())
-    ggsave(file.path(path_output, sprintf("6a_%s_reads_per_step_prop.png", stub)),
-           p_steps_prop, width = 11, height = 4.5, dpi = 150)
-  }
-  
-  # ---- (8) after-only Jaccard + Aitchison sanity ordinations, colored by depth ----
-  # A quick standalone ordination of just the final (sanity-filtered) samples, to
-  # see whether they separate on a depth gradient (a red flag that composition is
-  # depth-driven rather than biological).
-  if (have_vegan && have_ggplot && n_asv_sanity >= 2 && nrow(sanity_cm) >= 3) {
-    depth_color <- rowSums(sanity_cm)
-    # Jaccard: drop samples below the floor, then rarefy survivors to their minimum depth
-    sc_above_floor <- sanity_cm[rowSums(sanity_cm) >= sanity_depth_floor, , drop = FALSE]
-    sc_above_floor <- sc_above_floor[, colSums(sc_above_floor) > 0, drop = FALSE]
-    n_sc_dropped   <- nrow(sanity_cm) - nrow(sc_above_floor)
-    sc_rare <- if (nrow(sc_above_floor) >= 2) {
-      sc_min <- min(rowSums(sc_above_floor))
-      cat(sprintf("  %s after-only Jaccard: dropped %d sample(s) < %d reads, rarefying survivors to %d.\n",
-                  one_study, n_sc_dropped, sanity_depth_floor, round(sc_min)))
-      r <- vegan::rrarefy(round(sc_above_floor), sample = sc_min)
-      r[, colSums(r) > 0, drop = FALSE]
-    } else {
-      cat(sprintf("  %s after-only Jaccard skipped: <2 samples above the %d-read floor.\n",
-                  one_study, sanity_depth_floor))
-      sc_above_floor[integer(0), , drop = FALSE]
-    }
-    after_ord <- function(cm, metric, depth_vec) {
-      if (metric == "Jaccard") d <- vegan::vegdist(cm, method = "jaccard", binary = TRUE)
-      else                     d <- dist(clr_transform(cm))
-      pc <- cmdscale(d, k = 2)
-      data.frame(sample = rownames(cm), Axis1 = pc[, 1], Axis2 = pc[, 2],
-                 depth = depth_vec[rownames(cm)], metric = metric, stringsAsFactors = FALSE)
-    }
-    after_jac <- if (nrow(sc_rare) >= 2) after_ord(sc_rare, "Jaccard", depth_color) else NULL
-    after_ait <- after_ord(sanity_cm, "Aitchison", depth_color)   # Aitchison keeps all samples (CLR, no rarefaction)
-    after_both <- rbind(after_jac, after_ait)
-    p_after <- ggplot(after_both, aes(Axis1, Axis2, color = depth)) +
-      geom_point(size = 2.4) +
-      facet_wrap(~ metric, scales = "free") +
-      scale_color_viridis_c(option = "plasma", trans = "log10", name = "Read depth") +
-      labs(title = sprintf("%s: after-filter ordinations (sanity), colored by depth", one_study),
-           subtitle = "look for a depth gradient = composition still depth-driven",
-           x = "PCoA 1", y = "PCoA 2") +
-      theme_bw(base_size = 11)
-    ggsave(file.path(path_output, sprintf("6a_%s_after_ordination_by_depth.png", stub)),
-           p_after, width = 11, height = 4.5, dpi = 150)
-  }
-  
-  # ---- (9) alpha diversity vs read depth CHECK (Shannon + observed richness) ----
-  if (have_ggplot && nrow(final_cm) >= 3) {
-    shannon_h <- apply(final_cm, 1, function(r) {
-      tot <- sum(r); if (tot <= 0) return(NA_real_)
-      p <- r[r > 0] / tot; -sum(p * log(p))
-    })
-    richness_h <- rowSums(final_cm > 0)
-    alpha_df <- rbind(
-      data.frame(sample = names(final_depth), depth = final_depth,
-                 metric = "Shannon",           value = shannon_h),
-      data.frame(sample = names(final_depth), depth = final_depth,
-                 metric = "Observed richness", value = richness_h))
-    # correlation of each metric with depth (Spearman: monotonic, robust)
-    rho_shannon  <- suppressWarnings(cor(final_depth, shannon_h,  method = "spearman", use = "complete.obs"))
-    rho_richness <- suppressWarnings(cor(final_depth, richness_h, method = "spearman", use = "complete.obs"))
-    cat(sprintf("  Alpha-vs-depth (Spearman): Shannon rho=%+.2f, observed richness rho=%+.2f\n",
-                rho_shannon, rho_richness))
-    p_alpha <- ggplot(alpha_df, aes(depth, value)) +
-      geom_point(size = 1.8, alpha = 0.85, color = "#c62828") +
-      facet_wrap(~ metric, scales = "free_y") +
-      scale_x_log10() +
-      labs(title = sprintf("%s: alpha diversity vs read depth", one_study),
-           subtitle = sprintf("Spearman rho: Shannon %+.2f, richness %+.2f (high richness-rho = depth-driven)",
-                              rho_shannon, rho_richness),
-           x = "Read depth (log10)", y = "Alpha diversity") +
-      theme_bw(base_size = 11)
-    ggsave(file.path(path_output, sprintf("6a_%s_alpha_vs_depth.png", stub)),
-           p_alpha, width = 8, height = 4, dpi = 150)
-  }
 }
 
 # consolidated sanity summary table + science-summary section
@@ -3397,9 +1608,6 @@ if (nrow(sample_concern_flags) > 0) {
 }
 
 # closing footer (kept last so it always sits at the true end of the summary)
-add_blank_summary_line("Paste this file back to iterate. Read first: the Step 1.2 kit-blank effect,")
-add_blank_summary_line("the flag counts, the VALID check, the contaminant survival, and the samples")
-add_blank_summary_line("of concern.")
 add_blank_summary_line("================================================================================")
 
 writeLines(summary_lines, file.path(path_output, "science_summary.txt"))

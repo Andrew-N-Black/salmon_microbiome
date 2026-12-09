@@ -5,7 +5,6 @@
 #           PCoA ordination, PERMANOVA (adonis2) and betadispersal.
 #           Produces Figure 3 panels b, c, e, f (assembled by 08_Figure3.R).
 # Inputs:   ps.tax.filtered — filtered phyloseq (180 ASVs x 63 fish)
-#           metadata        — sample metadata data frame
 # Outputs:  figures/panels/Fig3b_betadisper_hatchery, Fig3c_pcoa_hatchery,
 #           Fig3e_betadisper_ASE, Fig3f_pcoa_ASE (.png/.svg/.rds)
 #           Console: PERMANOVA and betadisper statistics
@@ -17,12 +16,8 @@
 # =============================================================================
 
 library(phyloseq)
-library(qiime2R)
-library(microViz)
 library(ggplot2)
-library(tibble)
 library(dplyr)
-library(reshape2)
 library(ape)
 library(vegan)
 source(file.path(Sys.getenv("SALMON_REPO", "~/salmon_microbiome"), "plot_helpers.R"))

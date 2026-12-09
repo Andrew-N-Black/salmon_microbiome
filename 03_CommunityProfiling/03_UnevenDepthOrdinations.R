@@ -68,11 +68,11 @@ permutest(betadisper(dist_matrixB, group = metadata$ASE))
 adonis2(dist_matrixB ~ hatchery, data = metadata)
 #Model     5   10.387 0.45587 9.551  0.001 ***
 adonis2(dist_matrixB ~ ASE, data = metadata)
-#Model     1   5.1293 0.22512 17.722  0.001 ***
+#Model     1   5.1293 0.22512 17.722  0.001 ***   (SI Text S2: F1,61 = 17.72, R2 = 0.23)
 # Results above: presence/absence Jaccard and Bray-Curtis, rerun 2026-10-16.
 
 # --- Figure S2 ---
-fig_s5 <- ((jac$ord | jac$disp) / (bray$ord | bray$disp)) +
+fig_s2 <- ((jac$ord | jac$disp) / (bray$ord | bray$disp)) +
   plot_layout(guides = "collect", widths = c(1.4, 1)) +
   plot_annotation(tag_levels = "a", tag_prefix = "(", tag_suffix = ")")
-save_fig(fig_s5, "Figure_S2", 8, 6.5)
+save_fig(fig_s2, "Figure_S2", 8, 6.5)

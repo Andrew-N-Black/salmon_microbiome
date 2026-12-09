@@ -3,34 +3,9 @@
 # Manuscript: Results 6 and Methods (Differential abundance). The genus-level
 # output feeds 03_MaAsLin3_figures_tables.R (Figures 5-6, Table 1, Tables S1-S2);
 # 02_MaAsLin3_severity_followup.R re-runs this script for genus and ASV.
-# MaAsLin3 — ASE severity (ASE-positive fish), ASE status (all fish),
-#          and the overlap between the two
+# MaAsLin3 — ASE severity (ASE-positive fish) and ASE status (all fish), plus
+#          a targeted severity test of the ASE-associated taxa
 # =============================================================================
-#
-# PREVIOUS RUN (v1, 2026-10-15) — ASV level, q_individual <= 0.1
-#   Model 1 (severity, ASE-positive fish, n = 42, 4 hatcheries):
-#     ~ es + epithelial_integrity + enteritis_score + cshasta + (1 | hatchery)
-#     -> 0 significant taxa. 183 of 1,192 fits returned an error/warning;
-#        most remaining fits were singular (hatchery random-effect variance
-#        estimated at zero — too few hatcheries to estimate it).
-#   Model 2 (ASE status, all fish, n = 63, 6 hatcheries):
-#     ~ ASE + (1 | hatchery)
-#     -> 2 significant taxa: ASV1 and ASV11 (abundance model only).
-#        32 of 296 fits returned an error/warning.
-#   Overlap: 0 taxa (no severity hits).
-#
-# CHANGES IN v2
-#   1. Model 1 uses hatchery as a FIXED effect (3 df) instead of a random
-#      intercept, avoiding singular fits with only 4 hatcheries. Model 2 keeps
-#      the hatchery random intercept.
-#   2. Default feature level is genus (fewer, less sparse features -> fewer
-#      failed fits and a lighter multiple-testing burden). Set
-#      FEATURE_LEVEL <- "ASV" to repeat at ASV level.
-#   3. New section 6: targeted test of the ASE-associated taxa against the
-#      severity predictors (BH correction across only those tests), which
-#      replaces the genome-wide intersection as the primary overlap analysis.
-# =============================================================================
-#
 # Purpose:
 #   Model 1 — Among ASE-positive fish, identify taxa whose abundance or
 #             prevalence tracks disease severity (E. schreckii load, epithelial
@@ -40,9 +15,10 @@
 #   Model 2 — Across all hatcheries, identify taxa that differ between
 #             ASE-positive and ASE-negative fish, with a hatchery random
 #             intercept so ASE is tested against between-hatchery variation.
-#   Overlap — Taxa significant in both models: candidates where the
-#             ASE-associated community shift plausibly connects to disease
-#             severity. Hypothesis generating only.
+#   Targeted — For taxa significant in Model 2, their Model 1 severity
+#             coefficients, BH-corrected as a set (Table S1; Figure 6).
+#   Hatchery is a fixed effect in Model 1 because a random intercept was
+#   singular with four hatcheries (Methods).
 #
 # Inputs:
 #   ps.tax.filtered — filtered phyloseq object already in the R environment
@@ -53,17 +29,13 @@
 #   maaslin3_severity/, maaslin3_ASE/   — full MaAsLin3 output folders
 #   tables/feature_taxonomy_key.csv     — feature ID -> taxonomy
 #   tables/sig_severity.csv, tables/sig_ASE.csv
-#   tables/overlap_candidates.csv       — intersect taxa + direction concordance
-#   figures/overlap_venn.(png|svg)
-#   figures/overlap_coefficients.(png|svg)
-#   tables/ASE_taxa_severity_targeted.csv
-#   figures/ASE_taxa_severity_targeted.(png|svg)
+#   tables/ASE_taxa_severity_targeted.csv — targeted severity tests (Table S1)
 #
 # Notes:
 #   - Epithelial integrity (percent epithelium remaining) is entered as-is, so
 #     LOWER integrity = more severe; the other severity predictors are oriented
 #     HIGHER = SICKER. When asking whether a taxon's ASE effect and its severity
-#     effect point the same way (sections 5-6), the sign of the integrity
+#     effect point the same way (section 5), the sign of the integrity
 #     coefficient is flipped (SEV_SIGN).
 #   - es, cshasta and enteritis are entered as numeric ordinal scores (one
 #     slope each) to conserve degrees of freedom in a small sample.
@@ -81,8 +53,6 @@ library(dplyr)
 library(tidyr)
 library(tibble)
 library(readr)
-library(ggplot2)
-library(ggVennDiagram)
 
 set.seed(123)
 
@@ -97,11 +67,10 @@ SEV_SIGN <- c(es = 1, epithelial_integrity = -1, enteritis_score = 1, cshasta = 
 
 # --- Paths ---
 dir_out  <- file.path(Sys.getenv("SALMON_REPO", "~/salmon_microbiome"), "06_MAASLIN3", FEATURE_LEVEL)
-dir_fig  <- file.path(dir_out, "figures")
 dir_tbl  <- file.path(dir_out, "tables")
 dir_m1   <- file.path(dir_out, "maaslin3_severity")
 dir_m2   <- file.path(dir_out, "maaslin3_ASE")
-for (d in c(dir_fig, dir_tbl)) dir.create(d, recursive = TRUE, showWarnings = FALSE)
+for (d in c(dir_tbl)) dir.create(d, recursive = TRUE, showWarnings = FALSE)
 
 # =============================================================================
 # HELPER FUNCTIONS
@@ -135,10 +104,6 @@ get_sig <- function(maaslin_dir, predictors, q = Q_SIG) {
            qval_individual <= q)
 }
 
-save_plot <- function(p, name, w, h) {
-  ggsave(file.path(dir_fig, paste0(name, ".png")), p, width = w, height = h, dpi = 300)
-  ggsave(file.path(dir_fig, paste0(name, ".svg")), p, width = w, height = h)
-}
 
 # =============================================================================
 # 1. PREPARE FEATURE TABLE AND METADATA
@@ -161,7 +126,7 @@ write_csv(tax_key, file.path(dir_tbl, "feature_taxonomy_key.csv"))
 
 feat_tab <- as.data.frame(get_otu_samples_x_taxa(ps))   # samples x features
 
-# --- Metadata: coerce types, orient severity so higher = sicker ---
+# --- Metadata: coerce types ---
 meta <- data.frame(sample_data(ps), check.names = FALSE, stringsAsFactors = FALSE)
 meta <- meta %>%
   mutate(
@@ -203,8 +168,6 @@ cat("\nModel 1: n =", nrow(meta_ase), "ASE-positive fish across",
     nlevels(meta_ase$hatchery), "hatcheries\n")
 print(table(meta_ase$hatchery))
 cat("Enteritis scores present:", sort(unique(meta_ase$enteritis_score)), "\n")
-cat("Spearman correlations among severity predictors:\n")
-print(round(cor(meta_ase[, SEVERITY_VARS], method = "spearman"), 2))
 
 fit1 <- maaslin3(
   input_data     = feat_ase,
@@ -264,86 +227,10 @@ for (d in c(dir_m1, dir_m2)) {
       " model fits returned an error/warning\n", sep = "")
 }
 
-# =============================================================================
-# 5. OVERLAP — SEVERITY x ASE STATUS (hypothesis generating)
-# =============================================================================
-sig1 <- unique(sig_sev$feature)
-sig2 <- unique(sig_ase$feature)
-overlap <- intersect(sig1, sig2)
-cat("\nSeverity taxa:", length(sig1), "| ASE taxa:", length(sig2),
-    "| Overlap:", length(overlap), "\n")
-
-# --- 5.1 Venn diagram ---
-p_venn <- ggVennDiagram(list(Severity = sig1, `ASE status` = sig2)) +
-  scale_fill_gradient(low = "white", high = "steelblue")
-save_plot(p_venn, "overlap_venn", 6, 5)
-
-# --- 5.2 Overlap table with direction concordance ---
-# A taxon is "concordant" when its ASE effect and its severity effect point
-# the same way (e.g. enriched in ASE-positive fish AND increasing with severity).
-# Integrity coefficients are sign-flipped (SEV_SIGN) because lower = sicker.
-if (length(overlap) > 0) {
-  ase_eff <- sig_ase %>%
-    filter(feature %in% overlap) %>%
-    select(feature, ase_model = model, ase_coef = coef, ase_q = qval_individual)
-  
-  sev_eff <- sig_sev %>%
-    filter(feature %in% overlap) %>%
-    select(feature, label, severity_var = metadata, sev_model = model,
-           sev_coef = coef, sev_q = qval_individual)
-  
-  overlap_tbl <- sev_eff %>%
-    inner_join(ase_eff, by = "feature", relationship = "many-to-many") %>%
-    mutate(
-      same_model_type = sev_model == ase_model,
-      concordant      = sign(sev_coef * SEV_SIGN[severity_var]) == sign(ase_coef)
-    ) %>%
-    arrange(desc(concordant), desc(same_model_type), sev_q)
-  
-  write_csv(overlap_tbl, file.path(dir_tbl, "overlap_candidates.csv"))
-  cat("\nOverlap candidates (concordant & same model type):\n")
-  print(overlap_tbl %>% filter(concordant, same_model_type) %>%
-          select(label, severity_var, sev_model, sev_coef, ase_coef))
-  
-  # --- 5.3 Coefficient plot for overlap taxa ---
-  # All tested coefficients (not just significant ones) for overlap taxa,
-  # across ASE and the four severity predictors; significant cells outlined.
-  all1 <- read.delim(file.path(dir_m1, "all_results.tsv")) %>% filter(metadata %in% SEVERITY_VARS)
-  all2 <- read.delim(file.path(dir_m2, "all_results.tsv")) %>% filter(metadata == "ASE")
-  
-  plot_df <- bind_rows(all1, all2) %>%
-    filter(feature %in% overlap, is.na(error)) %>%
-    left_join(tax_key[, c("feature", "label")], by = "feature") %>%
-    mutate(
-      predictor = factor(metadata, levels = c("ASE", SEVERITY_VARS),
-                         labels = c("ASE status", "E. schreckii", "Epithelial integrity",
-                                    "Enteritis score", "C. shasta")),
-      sig       = qval_individual <= Q_SIG,
-      model     = factor(model, levels = c("abundance", "prevalence"))
-    )
-  
-  lim <- max(abs(plot_df$coef), na.rm = TRUE)
-  p_coef <- ggplot(plot_df, aes(predictor, label)) +
-    geom_point(aes(fill = coef, size = -log10(qval_individual)),
-               shape = 21, colour = "grey60") +
-    geom_point(data = filter(plot_df, sig),
-               aes(size = -log10(qval_individual)),
-               shape = 21, fill = NA, colour = "black", stroke = 1.1) +
-    scale_fill_distiller(palette = "RdBu", limits = c(-lim, lim), name = "Coefficient") +
-    scale_size_continuous(name = expression(-log[10](q)), range = c(2, 7)) +
-    facet_wrap(~ model) +
-    labs(x = NULL, y = NULL,
-         caption = "Black outline: q <= 0.1. Lower epithelial integrity = more severe.") +
-    theme_bw(base_size = 12) +
-    theme(axis.text.x = element_text(angle = 45, hjust = 1),
-          axis.text.y = element_text(face = "italic"))
-  save_plot(p_coef, "overlap_coefficients", 9, max(3, 0.35 * length(overlap) + 2))
-} else {
-  message("No taxa significant in both models; no overlap table or coefficient plot produced.")
-}
+sig2 <- unique(sig_ase$feature)   # taxa significant in the ASE model
 
 # =============================================================================
-# 6. TARGETED TEST — DO ASE-ASSOCIATED TAXA SCALE WITH SEVERITY?
+# 5. TARGETED TEST — DO ASE-ASSOCIATED TAXA SCALE WITH SEVERITY?
 # =============================================================================
 # For each taxon significant in Model 2, pull its Model 1 coefficients for the
 # four severity predictors (abundance and prevalence) and apply BH correction
@@ -369,28 +256,6 @@ if (length(sig2) > 0) {
       nrow(targeted), " tests):\n", sep = "")
   print(targeted)
   
-  # Figure: severity coefficients (+/- 1.96 SE) for ASE-associated taxa
-  p_target <- targeted %>%
-    mutate(
-      severity_var = factor(severity_var, levels = SEVERITY_VARS,
-                            labels = c("E. schreckii", "Epithelial integrity",
-                                       "Enteritis score", "C. shasta")),
-      sig = q_targeted <= Q_SIG
-    ) %>%
-    ggplot(aes(coef, severity_var, colour = sig)) +
-    geom_vline(xintercept = 0, linetype = "dashed", colour = "grey50") +
-    geom_errorbar(aes(xmin = coef - 1.96 * stderr, xmax = coef + 1.96 * stderr),
-                  width = 0.2, orientation = "y") +
-    geom_point(size = 3) +
-    scale_colour_manual(values = c(`FALSE` = "grey55", `TRUE` = "firebrick"),
-                        name = paste0("q (targeted) <= ", Q_SIG)) +
-    facet_grid(label ~ model) +
-    labs(x = "Coefficient (severity predictors standardized; higher = more severe)",
-         y = NULL) +
-    theme_bw(base_size = 12) +
-    theme(strip.text.y = element_text(angle = 0, face = "italic"))
-  save_plot(p_target, "ASE_taxa_severity_targeted", 9,
-            max(3, 1.6 * length(sig2) + 1))
 } else {
   message("No ASE-associated taxa; targeted severity test skipped.")
 }

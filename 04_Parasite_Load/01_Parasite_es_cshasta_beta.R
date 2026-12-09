@@ -2,9 +2,9 @@
 # =============================================================================
 # Purpose:  Test whether E. schreckii (es) and C. shasta (cshasta) parasite
 #           loads are associated with gut microbiome beta diversity in Chinook
-#           salmon. Produces parasite-colored PCoA plots, betadisper plots,
-#           and a combined multi-panel figure. Runs a combined PERMANOVA with
-#           es + cshasta + hatchery as predictors.
+#           salmon (Results 4; SI Text S4): betadisper by parasite, PERMANOVA of
+#           each parasite + hatchery and of es + cshasta + hatchery, and a
+#           within-hatchery dispersion model. Produces Figure S4.
 # Inputs:   ps.tax.filtered — filtered phyloseq already loaded in R environment
 #           (180 ASVs x 63 fish; produced by 02_phyloseq.R)
 # Outputs:  figures/Figure_S4.(png|svg) (Results 4; SI Text S4)
@@ -90,11 +90,6 @@ print(permutest(dispersion_es))
 #Groups     1  517.4  517.37 9.5593    999  0.004 **
 #Residuals 61 3301.5   54.12    
 
-p_betadisp_es <- box_points(
-  data.frame(distance = as.numeric(dispersion_es$distances), es = metadata$es),
-  "es", "distance", LOAD_COLS, "E. schreckii", "Distance to centroid", show_n = TRUE) +
-  theme(legend.title = element_text(face = "italic"))
-
 # --- Betadisper by C. shasta load ---
 # Tests whether within-group community dispersion differs by cshasta score
 dispersion_cshasta <- betadisper(D_aitch, group = metadata[rownames(metadata), "cshasta"])
@@ -105,11 +100,6 @@ print(permutest(dispersion_cshasta))
 #          Df Sum Sq Mean Sq      F N.Perm Pr(>F)   
 #Groups     3  808.0 269.332 4.6706    999  0.005 **
 #Residuals 59 3402.3  57.666    
-
-p_betadisp_cshasta <- box_points(
-  data.frame(distance = as.numeric(dispersion_cshasta$distances), cshasta = metadata$cshasta),
-  "cshasta", "distance", LOAD_COLS, "C. shasta", "Distance to centroid", show_n = TRUE) +
-  theme(legend.title = element_text(face = "italic"))
 
 # --- PERMANOVA: parasite loads controlling for hatchery (type II margins) ---
 # by = "margin" gives marginal (type II) tests — each term is tested after
@@ -168,7 +158,6 @@ within_hatchery_test <- function(meta, n_perm = 999) {
   meta$hatchery <- factor(meta$hatchery)
   meta <- droplevels(meta)
   fit  <- lm(dist_to_hatchery_centroid ~ hatchery + es + cshasta, data = meta)
-  cat("\nSequential ANOVA (hatchery, then es, then cshasta):\n"); print(anova(fit))
   marg <- drop1(fit, test = "F")            # each term after all others
   cat("\nMarginal F tests (each term after the others):\n"); print(marg)
   # Permutation check: shuffle parasite labels only within hatchery
@@ -186,7 +175,6 @@ within_hatchery_test <- function(meta, n_perm = 999) {
   p_perm <- (rowSums(perm >= obs) + 1) / (n_perm + 1)
   cat("\nPermutation p (labels shuffled within hatchery):\n")
   print(data.frame(term = c("es", "cshasta"), F = round(obs, 3), p_perm = round(p_perm, 3)))
-  cat("\nModel coefficients:\n"); print(summary(fit)$coefficients)
   attr(fit, "results") <- data.frame(
     term = c("es", "cshasta"), n = nrow(meta),
     df = marg[c("es", "cshasta"), "Df"], df_resid = fit$df.residual,
@@ -203,9 +191,6 @@ disp_tab <- rbind(cbind(subset = "all fish", attr(fit_disp_all, "results")),
 print(disp_tab)
 write.csv(disp_tab, file.path(Sys.getenv("SALMON_REPO", "~/salmon_microbiome"),
                               "04_Parasite_Load", "within_hatchery_dispersion.csv"), row.names = FALSE)
-cat("\nMean distance to hatchery centroid by parasite status:\n")
-print(metadata %>% group_by(es) %>% summarise(n = n(), mean = mean(dist_to_hatchery_centroid), .groups = "drop"))
-print(metadata %>% group_by(cshasta) %>% summarise(n = n(), mean = mean(dist_to_hatchery_centroid), .groups = "drop"))
 
 # Figure S4 (b, d): distance to own hatchery's centroid by parasite status
 p_betadisp_es <- box_points(
@@ -219,7 +204,7 @@ p_betadisp_cshasta <- box_points(
 
 # --- Figure S4: PCoA and distance to centroid for both parasites ---
 # Layout: row 1 = E. schreckii (PCoA | betadisper), row 2 = C. shasta
-fig_s3 <- ((p_pcoa_es | p_betadisp_es) + plot_layout(guides = "collect", widths = c(1.4, 1))) /
+fig_s4 <- ((p_pcoa_es | p_betadisp_es) + plot_layout(guides = "collect", widths = c(1.4, 1))) /
           ((p_pcoa_cshasta | p_betadisp_cshasta) + plot_layout(guides = "collect", widths = c(1.4, 1))) +
   plot_annotation(tag_levels = "a", tag_prefix = "(", tag_suffix = ")")
-save_fig(fig_s3, "Figure_S4", 7, 6)
+save_fig(fig_s4, "Figure_S4", 7, 6)

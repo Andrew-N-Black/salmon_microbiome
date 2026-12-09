@@ -92,6 +92,8 @@ ab <- as.data.frame(t(X[feats, , drop = FALSE])) %>%
   left_join(meta[, c("sample", "ASE")], by = "sample") %>%
   mutate(lab = factor(plot_label(feature), levels = facet_levels))
 det <- ab %>% group_by(lab, ASE) %>% summarise(n_det = sum(relab > 0), n = n(), .groups = "drop")
+# Median relative abundance by ASE status (Results 6: Mycoplasma 56.8% vs 0.21%)
+print(ab %>% group_by(lab, ASE) %>% summarise(median_pct = round(100 * median(relab), 2), .groups = "drop"))
 
 p5b <- ggplot(filter(ab, relab > 0), aes(ASE, log10(relab), fill = ASE)) +
   geom_boxplot(outlier.shape = NA, width = 0.6, linewidth = 0.3, alpha = 0.3, key_glyph = "point") +

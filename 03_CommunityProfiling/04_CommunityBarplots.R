@@ -8,7 +8,7 @@
 #           02_HatcheryDepth.R first). Main-text Figure 2 is assembled by 09_Figure2.R
 # Key parameters:
 #   n_taxa = 15   — top 15 taxa per fish (Figure S1); top 10 genera per hatchery (Figure 2c)
-#   Hatchery order: ASE-negative hatcheries listed first, then ASE-positive
+#   Hatchery order: geographic, as in plot_helpers.R
 # =============================================================================
 
 library(microViz)
@@ -25,11 +25,7 @@ ps_rel = microbiome::transform(ps.tax.filtered, "compositional")
 # Fix any NA or missing taxonomy labels so microViz can plot them
 #Fix taxa names
 ps_new <-ps_rel  %>%  tax_fix()
-myPal <- tax_palette(data = ps_new, rank = "Genus", n = 10, pal = "greenArmytage",add = c(Other = "white"))
-
-# Order hatcheries: ASE-negative (minter, white, south_santiam) then ASE-positive (sandy, willamette, round_butte)
-#Sort phyloseq object by hatchery name (ASE- then ASE+ hatcheries)
-desired_facet_order <- c("minter_creek","white_river", "south_santiam", "sandy", "willamette","round_butte")
+# Hatchery order and labels from plot_helpers.R (HATCHERY_LEVELS / HATCHERY_LABELS)
 ps_new@sam_data$hatchery <- factor(ps_new@sam_data$hatchery, levels = HATCHERY_LEVELS,
                                    labels = HATCHERY_LABELS)   # readable facet labels
 

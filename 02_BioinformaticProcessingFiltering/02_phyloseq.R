@@ -17,14 +17,9 @@
 # =============================================================================
 
 library(phyloseq)
-library(qiime2R)
-library(microViz)
-library(ggplot2)
 library(tibble)
 library(dplyr)
-library(reshape2)
 library(vegan)
-library(Biostrings)
 
 # --- Read in phyloseq object from 01_decontamination.R---
 
@@ -33,7 +28,7 @@ phyloseq_object <- readRDS("~/5_ps_Salmon_prefilter.rds")
 #sample_data() Sample Data:       [ 79 samples by 4 sample variables ]
 #tax_table()   Taxonomy Table:    [ 4239 taxa by 7 taxonomic ranks ]
 
-#Read in full metadata for n=80 samples
+#Read in full metadata (79 samples; the PCR blank had no reads)
 metadata <- read.delim("~/metadata_full_EL.txt", row.names = 1, header = TRUE, check.names = FALSE)
 
 # replace the sample_data slot
@@ -169,12 +164,37 @@ low_reads <- rownames(metadata)[metadata$TotalReadsFINAL < 10000]
 length(low_reads)
 #[1] 7
 
-# --- Remove low-depth samples (n=8). This includes the sample Emma previously removed for ASCII encoding issues ---
-#Remove samples that has less than 10,000
+# --- Remove low-depth samples (< 10,000 reads after filtering; n = 7) ---
 ps.tax.filtered <- prune_samples(!(sample_names(ps.tax.filtered) %in% low_reads), ps.tax.filtered)
 #otu_table()   OTU Table:         [ 180 taxa and 63 samples ]
 #sample_data() Sample Data:       [ 63 samples by 15 sample variables ]
 #tax_table()   Taxonomy Table:    [ 180 taxa by 7 taxonomic ranks ]
+
+# --- Reads removed by the rare-taxa filter (Methods; SI Text S7) ---
+# Computed on the 63 retained fish, using the unfiltered counts of those fish.
+keep_fish  <- sample_names(ps.tax.filtered)
+X63        <- X[, keep_fish, drop = FALSE]                       # taxa x 63 fish, before filter
+pass_abund <- tax_stats_before$max_relab    >= max_relab_threshold
+pass_prev  <- tax_stats_before$prevalence_n >= min_prevalence_n
+names(pass_abund) <- names(pass_prev) <- tax_stats_before$taxon
+pct_reads  <- function(ids) round(100 * sum(X63[ids, ]) / sum(X63), 2)
+cat("Reads removed by the filter (% of reads in the 63 fish):", pct_reads(removed_taxa), "\n")
+# SI Text S7: 10.8% removed (89.2% retained)
+per_fish_retained <- 100 * colSums(X63[keep_taxa, ]) / colSums(X63)
+cat("Median % of reads retained per fish:", round(median(per_fish_retained), 1), "\n")
+# SI Text S7: 87.7%
+prev_only <- names(which(pass_abund & !pass_prev))   # reach 0.1% somewhere, but in < 6 fish
+abund_only <- names(which(!pass_abund & pass_prev))  # in >= 6 fish, never reach 0.1%
+cat("ASVs failing only the prevalence criterion:", length(prev_only),
+    "; % of reads:", pct_reads(prev_only), "\n")
+# SI Text S7: 1,392 ASVs; 9.1% of reads
+cat("ASVs failing only the abundance criterion; % of reads:", pct_reads(abund_only), "\n")
+# SI Text S7: 0.06% of reads
+cat("Of these prevalence-only ASVs, present (>= 2 reads) in one fish only:",
+    sum(tax_stats_before[tax_stats_before$taxon %in% prev_only, "prevalence_n"] <= 1),
+    "; never above 1% relative abundance:",
+    sum(tax_stats_before[tax_stats_before$taxon %in% prev_only, "max_relab"] < 0.01), "\n")
+# SI Text S7: 988 of 1,392 in one fish; 1,239 of 1,392 never above 1%
 
 # --- Rarefy to even sequencing depth for alpha diversity ---
 # Rarefaction subsamples each sample to the minimum library size without replacement.
@@ -216,16 +236,10 @@ print(alpha_qc_df %>%
           select(sample, observed, obs_zscore,
                  shannon, shan_zscore, ASE))
 
-#Samples flagged for low alpha diversity (> 2 SD below mean):
-# 1% relative abundance
-#<0 rows> (or 0-length row.names)
-
-#0.01% relative abundance
-#<0 rows> (or 0-length row.names)
-#---Betadiversity outliers at various thresholds---
-
-#10 prevelance
-#<0 rows> (or 0-length row.names)
+# Result: no sample > 3 SD below the mean for richness or Shannon.
+# Sensitivity (SI Text S7): the outlier checks were rerun with max_relab_threshold
+# set to 0.01 (1%) and 0.00001 (0.01%), and with min_prevalence_n set to 10% of
+# samples; no sample was flagged under any setting.
 
 #---Betadiversity outliers at various thresholds---
 
@@ -251,26 +265,5 @@ print(mean_dist_df %>%
           filter(dist_flag) %>%
           select(sample, mean_dist, dist_zscore, ASE))
 
-#1% relative abundance
-
-#             sample mean_dist dist_zscore      ASE
-#1  ChS_WR_F23_9_S65 0.9523033    2.404682 negative
-#2         SSH_2_S14 0.9458412    2.288386 positive
-#3 ChS_SH_F23_15_S41 0.9371925    2.132738 positive
-
-#0.01% relative abundance
-
-#             sample mean_dist dist_zscore      ASE
-#1  ChS_WR_F23_9_S65 0.9523033    2.404682 negative
-#2         SSH_2_S14 0.9458412    2.288386 positive
-#3 ChS_SH_F23_15_S41 0.9371925    2.132738 positive
-
-#10 prevelance
-#             sample mean_dist dist_zscore      ASE
-#1  ChS_WR_F23_9_S65 0.9523033    2.404682 negative
-#2         SSH_2_S14 0.9458412    2.288386 positive
-#3 ChS_SH_F23_15_S41 0.9371925    2.132738 positive
-
-
-
-
+# Result (all filter settings): no sample > 3 SD above the mean dissimilarity;
+# the largest z-score was 2.40 (ChS_WR_F23_9_S65).

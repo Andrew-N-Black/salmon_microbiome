@@ -30,14 +30,6 @@ meta %>% kruskal_test(enteritis_score ~ hatchery)
 cor.test(meta$percent_epithelium, meta$enteritis_score, method = "spearman", exact = FALSE)
 #S = 74904, p-value = 4.984e-15; rho = -0.7978016
 
-# --- Kruskal-Wallis: parasite load by hatchery (Figure 1e) ---
-# Not reported in the manuscript (Figure 1e shows the pattern; both parasites
-# are absent from the two ASE-negative hatcheries).
-meta %>% kruskal_test(es ~ hatchery)
-#1 es       63      24.6     5 0.000164 Kruskal-Wallis
-meta %>% kruskal_test(cshasta ~ hatchery)
-#1 cshasta    63      38.7     5 0.000000272 Kruskal-Wallis
-
 # --- Kruskal-Wallis: enteritis score by parasite load (Results 1; Figure 1f) ---
 # E. schreckii is tested on its raw 0-2 score here (df = 2).
 meta %>% kruskal_test(enteritis_score ~ cshasta)

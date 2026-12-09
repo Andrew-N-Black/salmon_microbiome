@@ -6,23 +6,21 @@
 # no individual genus or ASV after FDR correction. This script asks whether that
 # null result depends on analysis choices, and which taxa carry the dbRDA signal.
 #
-#   Step 0  Regenerate the main MaAsLin3 outputs (genus and ASV) with 01_MaAsLin3_models.R
-#           (the original output folders were lost).
+#   Step 0  Run 01_MaAsLin3_models.R at genus and ASV level (main outputs).
 #   Step 1  ASV-level severity model at three minimum-prevalence filters (5, 10, 25%):
 #           how many ASVs are tested, how many fits fail, how many are significant.
 #   Step 2  Single-predictor models (enteritis score + hatchery; epithelial
 #           integrity + hatchery) at genus and ASV level, to recover statistical power
 #           lost to the five-predictor model on 42 fish.
 #   Step 3  Link to the dbRDA: correlate each ASV's CLR abundance with dbRDA1
-#           site scores and compare with the MaAsLin3 enteritis p-values; count
-#           nominal hits against the number expected by chance.
+#           site scores and compare with the ASV-level MaAsLin3 enteritis
+#           coefficients (Spearman; Figure S5).
 #
 # Inputs:  ps.tax.filtered in the R environment (from 02_phyloseq.R)
 # Outputs: 06_MAASLIN3/<level>/ (from 01_MaAsLin3_models.R) and 06_MAASLIN3/followup/
 #          tables/prevalence_sweep.csv, single_predictor_summary.csv,
 #          single_predictor_top.csv, dbRDA1_taxa_vs_maaslin.csv
-#          figures/dbRDA1_vs_maaslin.(png|svg); figures/Figure_S5.(png|svg) in the repo figures/
-#          folder (Results 6; SI Text S5)
+#          figures/Figure_S5.(png|svg) in the repo figures/ folder (Results 6; SI Text S5)
 # =============================================================================
 
 library(phyloseq)
@@ -37,8 +35,8 @@ REPO   <- Sys.getenv("SALMON_REPO", "~/salmon_microbiome")
 Q_SIG  <- 0.1
 SEVERITY_VARS <- c("es", "epithelial_integrity", "enteritis_score", "cshasta")
 dir_fu <- file.path(REPO, "06_MAASLIN3", "followup")
-dir_tb <- file.path(dir_fu, "tables"); dir_fg <- file.path(dir_fu, "figures")
-for (d in c(dir_tb, dir_fg)) dir.create(d, recursive = TRUE, showWarnings = FALSE)
+dir_tb <- file.path(dir_fu, "tables")
+for (d in c(dir_tb)) dir.create(d, recursive = TRUE, showWarnings = FALSE)
 stopifnot(exists("ps.tax.filtered"))
 set.seed(123)
 
@@ -150,11 +148,8 @@ write_csv(link, file.path(dir_tb, "dbRDA1_taxa_vs_maaslin.csv"))
 # rank on ASVs present in at least a quarter of ASE-positive fish, so that a few
 # fish carrying a rare ASV cannot dominate the list
 top_ax <- link %>% filter(prevalence >= 0.25) %>% head(20) %>% pull(feature)
-top_ms <- link %>% filter(!is.na(maaslin_p)) %>% arrange(maaslin_p) %>% head(20) %>% pull(feature)
 cat("\n== Top 20 ASVs by |correlation with dbRDA1| (prevalence >= 25%) ==\n")
 print(as.data.frame(filter(link, feature %in% top_ax)))
-cat("\nOverlap of top-20 dbRDA1 ASVs and top-20 MaAsLin3 enteritis ASVs:",
-    length(intersect(top_ax, top_ms)), "\n")
 both <- link %>% filter(!is.na(maaslin_coef))
 cat("Sign agreement (dbRDA1 rho vs MaAsLin3 enteritis coef), all modelled ASVs:",
     round(mean(sign(both$rho_dbRDA1) == sign(both$maaslin_coef)), 2), "\n")
@@ -181,8 +176,6 @@ p <- ggplot(both, aes(rho_dbRDA1, maaslin_coef)) +
        size = "Prevalence") +
   guides(fill = guide_legend(override.aes = list(size = 3), order = 1)) +
   theme_bw(base_size = 11)
-ggsave(file.path(dir_fg, "dbRDA1_vs_maaslin.png"), p, width = 6, height = 4.5, dpi = 300)
-ggsave(file.path(dir_fg, "dbRDA1_vs_maaslin.svg"), p, width = 6, height = 4.5)
 source(file.path(REPO, "plot_helpers.R"))
 save_fig(p, "Figure_S5", 6, 4.5)   # SI Figure S5
 

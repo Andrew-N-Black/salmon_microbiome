@@ -2,7 +2,7 @@
 # Purpose:  Partial distance-based redundancy analysis (dbRDA) of ASE severity
 #           among ASE-positive fish (n = 42; Results 5; Figure 4).
 # Inputs:   ps.tax.filtered — filtered phyloseq (02_phyloseq.R)
-# Model:    Aitchison distance ~ percent epithelium + enteritis score +
+# Model:    Aitchison distance ~ epithelial integrity (percent_epithelium) + enteritis score +
 #           Condition(C. shasta + E. schreckii + hatchery); significance from
 #           999 permutations restricted within hatchery (overall, by margin, by axis)
 # Outputs:  figures/Figure_4.(png|svg); console ANOVA tables (recorded below)
@@ -83,7 +83,7 @@ p4 <- ggplot(fig4_df, aes(dbRDA1, dbRDA2)) +
   geom_point(aes(fill = percent_epithelium, shape = enteritis), colour = "black",
              size = 2.6, stroke = 0.3) +
   scale_fill_distiller(palette = "BrBG", direction = 1, limits = c(0, 100),
-                       name = "Epithelium\nremaining (%)") +
+                       name = "Epithelial\nintegrity (%)") +
   scale_shape_manual(values = c("2" = 21, "3" = 24), name = "Enteritis score") +
   labs(x = sprintf("dbRDA1 (%.1f%%)", prop[1]), y = sprintf("dbRDA2 (%.1f%%)", prop[2])) +
   theme_ms()
