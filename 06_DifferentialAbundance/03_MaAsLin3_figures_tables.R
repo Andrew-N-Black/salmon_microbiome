@@ -7,8 +7,9 @@
 #             (b) per-fish relative abundance of those genera by ASE status
 #                 (detected fish only), labelled with detections / fish
 #   Figure 6  Severity coefficients (abundance and prevalence, +/- 95% CI) for the
-#             same genera in the ASE-positive severity model; red dashed ticks =
-#             abundance null (median coefficient) for each severity measure
+#             same genera in the ASE-positive severity model; black dashed ticks =
+#             abundance null (median coefficient for each severity measure); grey
+#             dashed line = prevalence null (0)
 #   Table 1   ASE-associated genera                 -> tables/Table_1_ASE_genera.csv
 #   Table S1  Targeted severity tests for them      -> tables/Table_S1_targeted_severity.csv
 #   Table S2  Significant hatchery terms, severity model -> tables/Table_S2_severity_hatchery_terms.csv
@@ -133,9 +134,9 @@ nulls <- res_sev %>%
   mutate(y = as.numeric(factor(sev_lab[metadata], levels = rev(sev_lab))))
 
 p6 <- ggplot(f6, aes(coef, y, colour = model, shape = model)) +
-  geom_vline(xintercept = 0, linetype = "dotted", colour = "grey70") +
+  geom_vline(xintercept = 0, linetype = "dashed", colour = "grey60") +   # prevalence null (0)
   geom_segment(data = nulls, aes(x = null_hypothesis, xend = null_hypothesis, y = y - 0.3, yend = y + 0.3),
-               inherit.aes = FALSE, colour = "red", linetype = "dashed", linewidth = 0.5) +
+               inherit.aes = FALSE, colour = "black", linetype = "dashed", linewidth = 0.5) +   # abundance null (median)
   geom_linerange(aes(xmin = lo, xmax = hi), linewidth = 0.6) +
   geom_point(size = 2) +
   facet_wrap(~ lab, nrow = 1, labeller = label_parsed) +
