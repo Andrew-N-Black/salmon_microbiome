@@ -65,6 +65,8 @@ permutest(betadisper(dist_matrixB, group = metadata$hatchery))
 #Groups     5 0.11996 0.023992 0.5516    999  0.767
 permutest(betadisper(dist_matrixB, group = metadata$ASE))
 #Groups     1 0.38121 0.38121 11.219    999  0.003 **
+# Rerun 2026-12-10: F = 11.219, p = 0.001 (permutation p varies run to run, 0.001-0.003);
+# SI Text S2 reports F1,61 = 11.22, p = 0.001
 adonis2(dist_matrixB ~ hatchery, data = metadata)
 #Model     5   10.387 0.45587 9.551  0.001 ***
 adonis2(dist_matrixB ~ ASE, data = metadata)
