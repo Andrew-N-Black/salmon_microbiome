@@ -33,9 +33,12 @@ HATCHERY_COLS   <- setNames(c("#1F78B4", "#17BECF", "#7570B3",
 ASE_LABELS <- c(negative = "ASE-negative", positive = "ASE-positive")
 ASE_COLS   <- c("ASE-negative" = "#1B9E77", "ASE-positive" = "#D95F02")  # matches Figure 1a map
 
-# --- Ordinal parasite load (0-3): sequential, light -> dark ------------------
-LOAD_COLS <- c("0" = "#BDBDBD", "1" = "#FDB863", "2" = "#E66101", "3" = "#7F2704",
-               "1+" = "#E66101")   # "1+" = E. schreckii present (scores 1-2 merged)
+# --- Ordinal parasite load (0-3): sequential grey -> black --------------------
+# Neutral greys so parasite load never shares a hue with ASE status (green/
+# orange), hatchery or enteritis score (purples); a lightness-only ramp stays
+# ordered under every form of colour-vision deficiency and in greyscale print.
+LOAD_COLS <- c("0" = "#D9D9D9", "1" = "#969696", "2" = "#525252", "3" = "#000000",
+               "1+" = "#525252")   # "1+" = E. schreckii present (scores 1-2 merged)
 
 # --- Ordinal enteritis score (0-3): sequential purple -----------------------
 ENT_COLS <- c("0" = "#DADAEB", "1" = "#9E9AC8", "2" = "#6A51A3", "3" = "#3F007D")

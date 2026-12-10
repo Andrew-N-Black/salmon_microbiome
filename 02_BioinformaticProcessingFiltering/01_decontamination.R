@@ -1300,6 +1300,7 @@ sanity_min_asvs_ok    <- 30       # fewer surviving ASVs than this -> flag as th
 
 have_vegan   <- requireNamespace("vegan", quietly = TRUE)
 have_ggplot  <- requireNamespace("ggplot2", quietly = TRUE)
+if (have_ggplot) source(file.path(Sys.getenv("SALMON_REPO", "~/salmon_microbiome"), "plot_helpers.R"))  # theme_ms, save_fig
 if (have_ggplot) suppressMessages(library(ggplot2))
 
 # helper: lenient sanity filter on a samples x ASVs matrix (returns kept ASV ids)
@@ -1404,32 +1405,42 @@ for (one_study in all_study_labels) {
       } else {
         d <- dist(rbind(clr_transform(bz), clr_transform(az)))   # CLR + Euclidean = Aitchison
       }
-      pc <- cmdscale(d, k = 2)
-      data.frame(
+      pc_fit <- cmdscale(d, k = 2, eig = TRUE)
+      pc <- pc_fit$points
+      var_expl <- 100 * pc_fit$eig[1:2] / sum(pc_fit$eig[pc_fit$eig > 0])
+      out <- data.frame(
         sample = c(rownames(before_cm), rownames(after_cm)),
         stage  = rep(c("before (post-organelle)", "after (filtered)"), c(nrow(before_cm), nrow(after_cm))),
         Axis1  = pc[, 1], Axis2 = pc[, 2], metric = metric, stringsAsFactors = FALSE)
+      attr(out, "var_expl") <- var_expl
+      out
     }
     
     # Figure S6: Bray-Curtis PCoA of salmon samples before vs after filtering
     bray_df <- ordinate_pair(raw_cm_here, sanity_cm, "Bray-Curtis")
     
     
-    plot_before_after <- function(df, metric, file, sub) {
+    # Each fish is drawn twice (before = open circle, after = filled black
+    # circle) joined by a line. Neutral grey/black avoids the ASE, hatchery and
+    # enteritis colours used in the other figures and is colour-vision safe.
+    plot_before_after <- function(df, metric, file) {
       if (is.null(df)) return(invisible())
-      df$stage <- factor(df$stage, levels = c("before (post-organelle)", "after (filtered)"))
-      p <- ggplot(df, aes(Axis1, Axis2, color = stage, group = sample)) +
-        geom_line(aes(group = sample), color = "grey70", linewidth = 0.3) +
-        geom_point(size = 2, alpha = 0.85) +
-        scale_color_manual(values = c("before (post-organelle)" = "#1565c0", "after (filtered)" = "#d7191c")) +
-        labs(title = sprintf("%s: %s ordination, before (post-organelle) vs after filtering", one_study, metric),
-             subtitle = sub, x = "PCoA 1", y = "PCoA 2", color = NULL) +
-        theme_bw(base_size = 11)
-      ggsave(file.path(path_output, file), p, width = 7, height = 5, dpi = 150)
+      ve <- attr(df, "var_expl")
+      write.csv(cbind(df, var_axis1 = ve[1], var_axis2 = ve[2]),
+                file.path(path_output, sub("\\.png$", "_coords.csv", file)), row.names = FALSE)
+      df$stage <- factor(df$stage, levels = c("before (post-organelle)", "after (filtered)"),
+                         labels = c("Before filtering", "After filtering"))
+      p <- ggplot(df, aes(Axis1, Axis2)) +
+        geom_line(aes(group = sample), colour = "grey75", linewidth = 0.3) +
+        geom_point(aes(shape = stage, fill = stage), colour = "black", size = 2, stroke = 0.4) +
+        scale_shape_manual(values = c("Before filtering" = 21, "After filtering" = 21), name = NULL) +
+        scale_fill_manual(values = c("Before filtering" = "white", "After filtering" = "black"), name = NULL) +
+        labs(x = sprintf("PCoA 1 (%.1f%%)", ve[1]), y = sprintf("PCoA 2 (%.1f%%)", ve[2])) +
+        theme_ms()
+      ggsave(file.path(path_output, file), p, width = 5, height = 3.8, dpi = 300, bg = "white")
+      if (one_study %in% salmon_study_labels) save_fig(p, "Figure_S6", 5, 3.8)   # SI Figure S6
     }
-    plot_before_after(bray_df, "Bray-Curtis",
-                      sprintf("6a_%s_bray_before_after.png", stub),
-                      "abundance-weighted (full data, unrarefied)")
+    plot_before_after(bray_df, "Bray-Curtis", sprintf("6a_%s_bray_before_after.png", stub))
     
     # ---- PROCRUSTES: raw vs the two on-disk per-host objects (prefilter, filtered) ----
     # Reference = raw input (physeq) restricted to this host. Targets = the objects
