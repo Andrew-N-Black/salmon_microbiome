@@ -81,10 +81,14 @@ fill_guide <- function() {
 # Boxplot + jittered points. Boxes are drawn only for groups with >= min_n
 # samples (a box for n = 1 is misleading). show_n adds an n label per group
 # (use only for un-faceted plots).
-box_points <- function(df, x, y, fill_vals, fill_name, ylab, min_n = 3, show_n = FALSE) {
+# box_alpha < 1 lightens the boxes so the median line and points stay visible on
+# dark fills (used for the grey-to-black parasite-load scale in Figure S4).
+box_points <- function(df, x, y, fill_vals, fill_name, ylab, min_n = 3, show_n = FALSE,
+                       box_alpha = 1) {
   p <- ggplot(df, aes(.data[[x]], .data[[y]], fill = .data[[x]])) +
     geom_boxplot(data = df %>% group_by(across(all_of(x))) %>% filter(n() >= min_n) %>% ungroup(),
-                 outlier.shape = NA, width = 0.6, linewidth = 0.3, key_glyph = "point") +
+                 outlier.shape = NA, width = 0.6, linewidth = 0.3, alpha = box_alpha,
+                 key_glyph = "point") +
     geom_jitter(width = 0.12, height = 0, size = 0.9, alpha = 0.7, show.legend = FALSE) +
     scale_fill_manual(values = fill_vals, name = fill_name, drop = FALSE) +
     scale_y_continuous(expand = expansion(mult = c(0.05, 0.12))) +

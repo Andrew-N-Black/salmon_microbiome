@@ -195,11 +195,11 @@ write.csv(disp_tab, file.path(Sys.getenv("SALMON_REPO", "~/salmon_microbiome"),
 # Figure S4 (b, d): distance to own hatchery's centroid by parasite status
 p_betadisp_es <- box_points(
   data.frame(distance = metadata$dist_to_hatchery_centroid, es = metadata$es),
-  "es", "distance", LOAD_COLS, "E. schreckii", "Distance to hatchery centroid", show_n = TRUE) +
+  "es", "distance", LOAD_COLS, "E. schreckii", "Distance to hatchery centroid", show_n = TRUE, box_alpha = 0.5) +
   theme(legend.title = element_text(face = "italic"))
 p_betadisp_cshasta <- box_points(
   data.frame(distance = metadata$dist_to_hatchery_centroid, cshasta = metadata$cshasta),
-  "cshasta", "distance", LOAD_COLS, "C. shasta", "Distance to hatchery centroid", show_n = TRUE) +
+  "cshasta", "distance", LOAD_COLS, "C. shasta", "Distance to hatchery centroid", show_n = TRUE, box_alpha = 0.5) +
   theme(legend.title = element_text(face = "italic"))
 
 # --- Figure S4: PCoA and distance to centroid for both parasites ---
