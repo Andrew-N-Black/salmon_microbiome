@@ -54,6 +54,7 @@ MaAsLin3 output to `06_MAASLIN3/`; both folders are git-ignored.
 | 15 | `03_CommunityProfiling/07_Sex.R` | Figure S3; host-sex PERMANOVA (Results 3; SI Text S3) |
 | 16 | `04_Parasite_Load/01_Parasite_es_cshasta_beta.R` | Figure S4; parasite betadisper, PERMANOVA and within-hatchery dispersion (`within_hatchery_dispersion.csv`; Results 4; SI Text S4) |
 | 17 | `05_dbRDA/01_dbRDA_severity.R` | Figure 4; partial dbRDA of ASE severity (Results 5) |
+| 17b | `05_dbRDA/02_dbRDA_taxa.R` | Top ASVs driving the dbRDA severity axis: Spearman correlation of CLR abundance with dbRDA1 (positive = enteritis score 3), top 15 ASVs with ≥25% prevalence as a lollipop plot (`figures/Figure_4_taxa`, and `figures/Figure_4_with_taxa` with the Figure 4 ordination); all correlations in `05_dbRDA/dbRDA1_taxa_correlations.csv` (run step 17 first) |
 | 18 | `06_DifferentialAbundance/01_MaAsLin3_models.R` | MaAsLin3 ASE-status and severity models and the targeted severity test (genus by default; set `FEATURE_LEVEL <- "ASV"` first for ASVs) |
 | 19 | `06_DifferentialAbundance/02_MaAsLin3_severity_followup.R` | Prevalence sweep, single-predictor models, dbRDA1 comparison; Figure S5 (runs step 18 for genus and ASV; Results 6; SI Text S5) |
 | 20 | `06_DifferentialAbundance/03_MaAsLin3_figures_tables.R` | Figures 5 and 6; Table 1; Tables S1 and S2 (needs the genus output of step 18) |
