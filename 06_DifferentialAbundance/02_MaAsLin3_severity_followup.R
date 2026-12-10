@@ -155,6 +155,8 @@ cat("Sign agreement (dbRDA1 rho vs MaAsLin3 enteritis coef), all modelled ASVs:"
     round(mean(sign(both$rho_dbRDA1) == sign(both$maaslin_coef)), 2), "\n")
 print(cor.test(both$rho_dbRDA1, both$maaslin_coef, method = "spearman"))
 
+source(file.path(REPO, "plot_helpers.R"))
+
 # Figure S5: MaAsLin3 enteritis coefficient vs correlation with dbRDA1 (the
 # relationship reported in the text as Spearman rho); FDR-significant ASVs filled
 ct <- cor.test(both$rho_dbRDA1, both$maaslin_coef, method = "spearman", exact = FALSE)
@@ -169,14 +171,13 @@ p <- ggplot(both, aes(rho_dbRDA1, maaslin_coef)) +
   annotate("text", x = -Inf, y = Inf, hjust = -0.1, vjust = 1.5, size = 3.5,
            label = sprintf("Spearman \u03c1 = %.2f, p %s", ct$estimate,
                            ifelse(ct$p.value < 0.001, "< 0.001", sprintf("= %.3f", ct$p.value)))) +
-  scale_fill_manual(values = c(`FALSE` = "grey75", `TRUE` = "#D95F02"),
+  scale_fill_manual(values = c(`FALSE` = "grey75", `TRUE` = "black"),   # black, not orange: orange means ASE-positive elsewhere
                     labels = c(`FALSE` = "q > 0.1", `TRUE` = "q \u2264 0.1"), name = NULL) +
   labs(x = "Spearman correlation with dbRDA1 (positive = enteritis score 3)",
        y = "MaAsLin3 enteritis-score coefficient\n(~ enteritis score + hatchery)",
        size = "Prevalence") +
   guides(fill = guide_legend(override.aes = list(size = 3), order = 1)) +
-  theme_bw(base_size = 11)
-source(file.path(REPO, "plot_helpers.R"))
+  theme_ms(base_size = 11)
 save_fig(p, "Figure_S5", 6, 4.5)   # SI Figure S5
 
 writeLines(capture.output(sessionInfo()), file.path(dir_fu, "sessionInfo.txt"))

@@ -37,7 +37,8 @@ save_fig(p2b, "FigS1b_phylum", 8, 4, panel = TRUE)
 
 # --- Figure S1c: genus-level composition of each fish ---
 myPal <- tax_palette(data = ps_new, rank = "Genus", n = 15, pal = "greenArmytage",add = c(Other = "white"))
-p2c <- comp_barplot(ps=ps_new,tax_level = "Genus", n_taxa = 15, bar_width = 0.8,palette = myPal,merge_other=FALSE,facet_by = "hatchery") +labs(x = "", y = "Relative Abundance")+theme(axis.text.x = element_text(angle = 45, hjust = 1, vjust = 1))+theme(axis.text.x = element_blank())+theme(axis.ticks.x = element_blank())
+p2c <- comp_barplot(ps=ps_new,tax_level = "Genus", n_taxa = 15, bar_width = 0.8,palette = myPal,merge_other=FALSE,facet_by = "hatchery") +labs(x = "", y = "Relative Abundance")+theme(axis.text.x = element_text(angle = 45, hjust = 1, vjust = 1))+theme(axis.text.x = element_blank())+theme(axis.ticks.x = element_blank())+
+  theme(legend.text = element_text(face = "italic"))   # genus names italic, as in Figure 2c
 
 save_fig(p2c, "FigS1c_genus", 8, 4, panel = TRUE)
 

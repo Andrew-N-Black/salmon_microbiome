@@ -49,8 +49,14 @@ label_meta <- function(df) {
   )
 }
 
-theme_ms <- function(base_size = 10) {
-  theme_classic(base_size = base_size) +
+# --- Font: Arial in every figure (text drawn by geoms included), so figures
+# rendered on different machines match -------------------------------------
+FONT_FAMILY <- "Arial"
+update_geom_defaults("text",  list(family = FONT_FAMILY))
+update_geom_defaults("label", list(family = FONT_FAMILY))
+
+theme_ms <- function(base_size = 10, base_family = FONT_FAMILY) {
+  theme_classic(base_size = base_size, base_family = base_family) +
     theme(legend.key.size  = unit(0.4, "cm"),
           strip.background = element_blank(),
           strip.text       = element_text(face = "bold"))
