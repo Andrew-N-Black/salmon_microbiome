@@ -173,8 +173,8 @@ p <- ggplot(both, aes(rho_dbRDA1, maaslin_coef)) +
                            ifelse(ct$p.value < 0.001, "< 0.001", sprintf("= %.3f", ct$p.value)))) +
   scale_fill_manual(values = c(`FALSE` = "grey75", `TRUE` = "black"),   # black, not orange: orange means ASE-positive elsewhere
                     labels = c(`FALSE` = "q > 0.1", `TRUE` = "q \u2264 0.1"), name = NULL) +
-  labs(x = "Spearman correlation with dbRDA1 (positive = enteritis score 3)",
-       y = "MaAsLin3 enteritis-score coefficient\n(~ enteritis score + hatchery)",
+  labs(x = "Correlation with dbRDA1 (\u03c1)",
+       y = "Enteritis-score coefficient",
        size = "Prevalence") +
   guides(fill = guide_legend(override.aes = list(size = 3), order = 1)) +
   theme_ms(base_size = 11)
