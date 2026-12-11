@@ -43,6 +43,36 @@ LOAD_COLS <- c("0" = "#D9D9D9", "1" = "#969696", "2" = "#525252", "3" = "#000000
 # --- Ordinal enteritis score (0-3): sequential purple -----------------------
 ENT_COLS <- c("0" = "#DADAEB", "1" = "#9E9AC8", "2" = "#6A51A3", "3" = "#3F007D")
 
+# --- Taxon names in italics -------------------------------------------------
+# ASM style italicises bacterial names at every rank (phylum to species), not only
+# genera. taxon_plotmath() returns a plotmath string for each name; words that are
+# not Latin names ("Other", "Family", "Incertae Sedis", "group", "UCG-010",
+# "(unclassified)") stay upright. Use taxon_labels as a scale's labels =, or
+# parse(text = taxon_plotmath(x)) / label_parsed elsewhere.
+TAXON_ROMAN <- c("Other", "Family", "Order", "Class", "Phylum", "Genus", "Unknown",
+                 "Unclassified", "Incertae", "Sedis", "Group")
+taxon_plotmath <- function(x) {
+  vapply(as.character(x), function(s) {
+    if (is.na(s) || s == "") return("''")
+    toks <- strsplit(s, " ", fixed = TRUE)[[1]]
+    out <- vapply(toks, function(tk) {
+      q <- gsub("'", "\\\\'", tk)
+      latin <- grepl("^\\[?[A-Z][a-z]+\\]?$", tk) && !(gsub("\\[|\\]", "", tk) %in% TAXON_ROMAN)
+      if (latin) sprintf("italic('%s')", q) else sprintf("'%s'", q)
+    }, character(1))
+    paste(out, collapse = "~")
+  }, character(1), USE.NAMES = FALSE)
+}
+taxon_labels <- function(x) parse(text = taxon_plotmath(x))
+
+# Italicise taxon names in the fill legend of a finished plot (e.g. microViz
+# comp_barplot, which builds its own fill scale)
+italic_fill_legend <- function(p) {
+  sc <- p$scales$get_scales("fill")
+  if (!is.null(sc)) sc$labels <- taxon_labels else p <- p + scale_fill_discrete(labels = taxon_labels)
+  p + theme(legend.text = element_text(hjust = 0))
+}
+
 # Relabel hatchery and ASE columns for plotting (keeps all other columns)
 label_meta <- function(df) {
   df %>% mutate(

@@ -49,19 +49,15 @@ write.csv(taxa_cor, file.path(REPO_DIR, "05_dbRDA", "dbRDA1_taxa_correlations.cs
 # --- Plot ---------------------------------------------------------------------
 # Label = the two finest named ranks, coarser | finer, with single-letter rank
 # prefixes (P, C, O, F, G) and the ASV number, e.g. "F: Mycoplasmataceae | G: Mycoplasma (ASV1)".
-# Genus names are italic.
+# Taxon names are italic at every rank (ASM style); prefixes and ASV numbers upright.
 RANKS <- c(Phylum = "P", Class = "C", Order = "O", Family = "F", Genus = "G")
 taxon_label <- function(row) {
-  named <- RANKS[names(RANKS) %in% names(row)]
-  have <- names(named)[!is.na(row[names(named)]) & row[names(named)] != ""]
+  have <- names(RANKS)[names(RANKS) %in% names(row)]
+  have <- have[vapply(have, function(r) !is.na(row[[r]]) && row[[r]] != "", logical(1))]
   two <- tail(have, 2)
-  asv <- sub("^ASV", "ASV", row[["feature"]])
-  part <- function(r) {
-    nm <- as.character(row[[r]])
-    if (r == "Genus") bquote(.(paste0(RANKS[[r]], ":")) ~ italic(.(nm))) else bquote(.(paste0(RANKS[[r]], ": ", nm)))
-  }
-  if (length(two) == 2) bquote(.(part(two[1])) ~ "|" ~ .(part(two[2])) ~ "(" * .(asv) * ")")
-  else bquote(.(part(two[1])) ~ "(" * .(asv) * ")")
+  part <- function(r) paste0("'", RANKS[[r]], ":'~", taxon_plotmath(row[[r]]))
+  paste0(paste(vapply(two, part, character(1)), collapse = "~'|'~"),
+         "~'('*'", row[["feature"]], "'*')'")
 }
 
 dbrda_taxa_plot <- function(df, n_top = N_TOP, min_prev = MIN_PREV) {
@@ -69,7 +65,7 @@ dbrda_taxa_plot <- function(df, n_top = N_TOP, min_prev = MIN_PREV) {
     mutate(direction = factor(ifelse(rho > 0, "Enteritis score 3", "Enteritis score 2"),
                               levels = c("Enteritis score 3", "Enteritis score 2"))) %>%
     arrange(rho)
-  labs_expr <- lapply(seq_len(nrow(top)), function(i) taxon_label(as.list(top[i, ])))
+  labs_expr <- parse(text = vapply(seq_len(nrow(top)), function(i) taxon_label(as.list(top[i, ])), character(1)))
   top$feature <- factor(top$feature, levels = top$feature)
   lim <- max(0.6, ceiling(max(abs(top$rho)) * 10) / 10)
   ggplot(top, aes(rho, feature, colour = direction)) +

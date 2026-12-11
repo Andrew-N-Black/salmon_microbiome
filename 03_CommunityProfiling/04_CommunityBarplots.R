@@ -32,13 +32,14 @@ ps_new@sam_data$hatchery <- factor(ps_new@sam_data$hatchery, levels = HATCHERY_L
 # --- Figure S1b: phylum-level composition of each fish ---
 myPal <- tax_palette(data = ps_new, rank = "Phylum", n = 15, pal = "greenArmytage",add = c(Other = "white"))
 p2b <- comp_barplot(ps=ps_new,tax_level = "Phylum", n_taxa = 15, bar_width = 0.8,palette = myPal,merge_other=FALSE,facet_by = "hatchery") +labs(x = "", y = "Relative Abundance")+theme(axis.text.x = element_text(angle = 45, hjust = 1, vjust = 1))+theme(axis.text.x = element_blank())+theme(axis.ticks.x = element_blank())
+p2b <- italic_fill_legend(p2b)   # phylum names italic (ASM style)
 save_fig(p2b, "FigS1b_phylum", 8, 4, panel = TRUE)
 
 
 # --- Figure S1c: genus-level composition of each fish ---
 myPal <- tax_palette(data = ps_new, rank = "Genus", n = 15, pal = "greenArmytage",add = c(Other = "white"))
-p2c <- comp_barplot(ps=ps_new,tax_level = "Genus", n_taxa = 15, bar_width = 0.8,palette = myPal,merge_other=FALSE,facet_by = "hatchery") +labs(x = "", y = "Relative Abundance")+theme(axis.text.x = element_text(angle = 45, hjust = 1, vjust = 1))+theme(axis.text.x = element_blank())+theme(axis.ticks.x = element_blank())+
-  theme(legend.text = element_text(face = "italic"))   # genus names italic, as in Figure 2c
+p2c <- comp_barplot(ps=ps_new,tax_level = "Genus", n_taxa = 15, bar_width = 0.8,palette = myPal,merge_other=FALSE,facet_by = "hatchery") +labs(x = "", y = "Relative Abundance")+theme(axis.text.x = element_text(angle = 45, hjust = 1, vjust = 1))+theme(axis.text.x = element_blank())+theme(axis.ticks.x = element_blank())
+p2c <- italic_fill_legend(p2c)   # taxon names italic at every rank; "Family", "Other" upright
 
 save_fig(p2c, "FigS1c_genus", 8, 4, panel = TRUE)
 
@@ -59,12 +60,12 @@ if (anyNA(gen_cols)) gen_cols[is.na(gen_cols)] <- grDevices::hcl.colors(sum(is.n
 gen_pal <- c(setNames(gen_cols, top_gen), Other = "grey85")
 p2c_hatch <- ggplot(hat_df, aes(hatchery, mean_relab, fill = Genus)) +
   geom_col(width = 0.75, colour = "white", linewidth = 0.2) +
-  scale_fill_manual(values = gen_pal, name = "Genus") +
+  scale_fill_manual(values = gen_pal, name = "Genus", labels = taxon_labels) +
   scale_y_continuous(labels = scales::label_percent(), expand = c(0, 0)) +
   labs(x = NULL, y = "Mean relative abundance") +
   theme_ms() +
   theme(axis.text.x = element_text(angle = 45, hjust = 1),
-        legend.text = element_text(face = "italic"))
+        legend.text = element_text(hjust = 0))
 save_fig(p2c_hatch, "Fig2c_genus_by_hatchery", 6, 4, panel = TRUE)
 
 # --- Figure S1: read depth (a) and per-fish barplots (b, c) ---

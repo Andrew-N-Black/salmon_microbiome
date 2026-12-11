@@ -37,12 +37,9 @@ key     <- read_csv(file.path(dir_tbl, "feature_taxonomy_key.csv"), show_col_typ
 res_ase <- read.delim(file.path(dir_g, "maaslin3_ASE", "all_results.tsv"), stringsAsFactors = FALSE)
 res_sev <- read.delim(file.path(dir_g, "maaslin3_severity", "all_results.tsv"), stringsAsFactors = FALSE)
 
-# plotmath label: genus names in italics, higher-rank labels (unclassified genus) upright
-plot_label <- function(feature) {
-  lab <- key$label[match(feature, key$feature)]
-  gen <- key$Genus[match(feature, key$feature)]
-  ifelse(!is.na(gen) & gen == lab, sprintf("italic('%s')", lab), sprintf("'%s'", lab))
-}
+# plotmath label: taxon names italic at every rank (ASM style), e.g. the
+# unclassified Desulfovibrionaceae genus as well as named genera
+plot_label <- function(feature) taxon_plotmath(key$label[match(feature, key$feature)])
 
 # --- Table 1: genera that differ between ASE-positive and ASE-negative fish ---
 tab1 <- res_ase %>%

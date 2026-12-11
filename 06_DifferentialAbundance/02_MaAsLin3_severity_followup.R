@@ -162,12 +162,12 @@ source(file.path(REPO, "plot_helpers.R"))
 ct <- cor.test(both$rho_dbRDA1, both$maaslin_coef, method = "spearman", exact = FALSE)
 both <- both %>%
   mutate(sig = !is.na(maaslin_q) & maaslin_q <= Q_SIG,
-         lab = ifelse(sig, paste0(Genus, " (", feature, ")"), NA))
+         lab = ifelse(sig, paste0(taxon_plotmath(Genus), "~'('*'", feature, "'*')'"), NA))
 p <- ggplot(both, aes(rho_dbRDA1, maaslin_coef)) +
   geom_hline(yintercept = 0, colour = "grey70") +
   geom_vline(xintercept = 0, colour = "grey70") +
   geom_point(aes(size = prevalence, fill = sig), shape = 21, colour = "grey30", alpha = 0.8) +
-  geom_text(aes(label = lab), na.rm = TRUE, hjust = 1.15, vjust = 0.5, size = 3, fontface = "italic") +
+  geom_text(aes(label = lab), parse = TRUE, na.rm = TRUE, hjust = 1.15, vjust = 0.5, size = 3) +
   annotate("text", x = -Inf, y = Inf, hjust = -0.1, vjust = 1.5, size = 3.5,
            label = sprintf("Spearman \u03c1 = %.2f, p %s", ct$estimate,
                            ifelse(ct$p.value < 0.001, "< 0.001", sprintf("= %.3f", ct$p.value)))) +
