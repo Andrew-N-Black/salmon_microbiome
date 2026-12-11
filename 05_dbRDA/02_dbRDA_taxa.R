@@ -95,7 +95,9 @@ if (exists("p4")) {
   if (flip) p4o <- p4o + scale_x_reverse()
   # stacked: full page width for the taxon labels. wrap_elements() keeps panel (a)
   # at its own width instead of aligning its plot area with the long labels of (b)
-  fig4_taxa <- (wrap_elements(full = p4o) / p_taxa) + plot_layout(heights = c(1, 1.25)) +
-    plot_annotation(tag_levels = "a", tag_prefix = "(", tag_suffix = ")")
+  # Panel tags are set on each plot (labs(tag)) rather than by plot_annotation, so
+  # ggplot reserves space for them and "(a)" does not sit on the dbRDA2 axis labels
+  fig4_taxa <- (wrap_elements(full = p4o + labs(tag = "(a)")) / (p_taxa + labs(tag = "(b)"))) +
+    plot_layout(heights = c(1, 1.25))
   save_fig(fig4_taxa, "Figure_4_with_taxa", 7.5, 9.5)
 }
