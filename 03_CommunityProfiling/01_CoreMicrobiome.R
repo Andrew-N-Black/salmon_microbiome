@@ -74,7 +74,13 @@ p1 <- plot_core(ps_rel.f,
                 detections = detections, min.prevalence = .5) +  # show only ASVs in ≥50% of samples
   xlab("Detection Threshold (Relative Abundance (%))")
 
-p1 <- p1 + theme_bw() + ylab("ASVs")
+# Row labels are "ASV3:Paucibacter": keep the ASV id upright, taxon name italic (ASM style)
+core_label <- function(x) {
+  id  <- sub(":.*$", "", x)
+  tax <- sub("^[^:]*:", "", x)
+  parse(text = ifelse(grepl(":", x), paste0("'", id, ":'*", taxon_plotmath(tax)), taxon_plotmath(x)))
+}
+p1 <- p1 + theme_bw() + ylab("ASVs") + scale_y_discrete(labels = core_label)
 p1
 
 save_fig(p1, "Fig2b_core_heatmap", 8, 5, panel = TRUE)   # now Figure 2b

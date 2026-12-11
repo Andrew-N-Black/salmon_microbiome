@@ -6,7 +6,7 @@
 # Inputs:   ordcap, X, X_clr, metadata_ase from 05_dbRDA/01_dbRDA_severity.R
 #           (run that first); ps.tax.filtered for taxonomy
 # Outputs:  figures/Figure_4_taxa.(png|svg)  — taxa panel on its own
-#           figures/Figure_4_with_taxa.(png|svg) — Figure 4 ordination (a) + taxa (b)
+#           figures/Figure_4_with_taxa.(png|svg) — Figure 4 ordination (a) above taxa (b)
 #           05_dbRDA/dbRDA1_taxa_correlations.csv — all ASVs, ranked
 # Key parameters:
 #   N_TOP    = number of ASVs shown (Holly: "top X"); change here
@@ -93,7 +93,7 @@ save_fig(p_taxa, "Figure_4_taxa", 6.5, 4.8)
 if (exists("p4")) {
   p4o <- p4
   if (flip) p4o <- p4o + scale_x_reverse()
-  fig4_taxa <- (p4o | p_taxa) + plot_layout(widths = c(1, 1.15)) +
+  fig4_taxa <- (p4o / p_taxa) + plot_layout(heights = c(1, 1.25)) +   # stacked: full page width for the taxon labels
     plot_annotation(tag_levels = "a", tag_prefix = "(", tag_suffix = ")")
-  save_fig(fig4_taxa, "Figure_4_with_taxa", 12, 4.8)
+  save_fig(fig4_taxa, "Figure_4_with_taxa", 7.5, 9.5)
 }
