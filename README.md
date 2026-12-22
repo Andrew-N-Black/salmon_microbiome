@@ -1,8 +1,6 @@
 # Salmon gut microbiome and Adult Salmon Enteritis
 
-Code for the manuscript *Hatchery and Adult Salmon Enteritis shape the gut
-microbiome of spring Chinook Salmon broodstock* (Black, Polley, Couch, Löhr,
-Carpenter, Little, Schuster, Kent and Arnold; in preparation for *mSystems*).
+Code for the manuscript *Watershed and Adult Salmon Enteritis shape the gut microbiome of spawning spring Chinook Salmon (Oncorhynchus tshawytscha); in preparation for *mSystems*).
 Every script below produces a result, figure or table reported in the main text
 or the Supporting Information (SI).
 
